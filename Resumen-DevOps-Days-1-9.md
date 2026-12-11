@@ -1,15 +1,15 @@
-# DevOps Journey: resumen de los días 1 a 7 (11 dic 2026)
+# DevOps Journey: resumen de los días 1 a 9 (11 dic 2026)
 
-Estado: Días 1 a 7 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
+Estado: Días 1 a 9 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
 
 ## Estado actual
 
 - Herramientas instaladas: Docker, kubectl, k3d, Terraform y gh.
 - Repos en GitHub (usuario `ehcm7010`):
   - `devops-journey` (rama `main`): diario en `logs/` y este resumen.
-  - `devops-demo-app` (rama `master`): API FastAPI + PostgreSQL, tests, CI y manifiestos `k8s/`.
-  - `devops-demo-infra` (rama `main`): `kubernetes/` (Kustomize con `base` y `overlays/dev`), `argocd/` (Application `demo-app`) y carpetas vacías para `terraform/`, `observability/` y `docs/`.
-- CI en verde: job `test` (pytest con Postgres) y job `build` (docker build, Trivy y publicación en `ghcr.io/ehcm7010/devops-demo-app`), con las acciones fijadas a SHA.
+  - `devops-demo-app` (rama `master`): API FastAPI + PostgreSQL (con endpoints `/version` y `/metrics`), tests, CI y manifiestos `k8s/`.
+  - `devops-demo-infra` (rama `main`): `kubernetes/` (Kustomize con `base` y `overlays/dev`), `argocd/` (Application `demo-app`) scripts `lab-up.sh` y `lab-down.sh` en `scripts/`, `observability/` (valores de Prometheus, ServiceMonitor y reglas de SLO), `docs/slo.md` y una carpeta vacía para `terraform/`.
+- CI en verde: job `test` (pytest con Postgres) y job `build` (docker build, Trivy y publicación en `ghcr.io/ehcm7010/devops-demo-app`) y job `update-infra` (actualiza el digest en `devops-demo-infra`), con las acciones fijadas a SHA.
 - Despliegue: Argo CD lee `kubernetes/overlays/dev` de `devops-demo-infra`; la imagen se fija por digest en el overlay.
 - Clúster k3d `demo`: se destruye al terminar cada día y Argo CD se reinstala al empezar.
 
@@ -669,6 +669,103 @@ Commits: `4833350` (Application) y `7040991` (2 réplicas) en devops-demo-infra;
 
 Lecciones del día 7: Git manda y un cambio manual con `kubectl` es revertido por `selfHeal`; Argo CD revisa Git cada 3 minutos y la anotación `refresh=hard` fuerza la revisión; la Application se aplica a mano una sola vez y el resto sale de Git; el clúster se destruye cada día, así que Argo CD se reinstala al empezar; hay que escribir con cuidado `--replicas=1`, porque un error como `--replicas=1=1` pasó sin quejas.
 
+## Día 8: el CI actualiza el repo de infraestructura
+
+Objetivo: que un `git push` en la app llegue al clúster sin pasos manuales.
+
+1. Token fine-grained de GitHub limitado al repo `devops-demo-infra`, con permiso Contents: Read and write. Se guarda en la app como secret:
+
+```bash
+cd ~/devops/devops-demo-app
+gh secret set INFRA_REPO_TOKEN
+gh secret list
+```
+
+2. Job `update-infra` en `.github/workflows/ci.yaml`: depende de `build`, clona `devops-demo-infra` con ese token, cambia el digest con `sed` en `kubernetes/overlays/dev/kustomization.yaml` y hace commit como `github-actions[bot]`. Solo hace commit si el digest cambió; si no, imprime "Sin cambios".
+
+3. Error 403 en el primer push: el token no tenía permiso de escritura. Se corrigió en los ajustes del token y se relanzó con:
+
+```bash
+gh run rerun --failed
+```
+
+4. Scripts en `devops-demo-infra/scripts/`: `lab-up.sh` crea el clúster k3d `demo`, instala Argo CD y aplica la Application; `lab-down.sh` borra el clúster.
+
+```bash
+cd ~/devops/devops-demo-infra
+./scripts/lab-up.sh
+./scripts/lab-down.sh
+k3d cluster list
+```
+
+5. Prueba de extremo a extremo: `/version` devolvía 404; se añadió el endpoint y un test, y solo con `git push` llegó al clúster.
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" localhost:8080/version
+printf '\n\n@app.get("/version")\ndef version():\n    return {"version": "v2"}\n' >> app/main.py
+# tests/test_version.py usa: with TestClient(app) as client
+git add app/main.py tests/test_version.py
+git commit -m "Añadir endpoint /version"
+git push
+gh run watch $(gh run list --limit 1 --json databaseId --jq '.[0].databaseId')
+kubectl -n argocd annotate application demo-app argocd.argoproj.io/refresh=hard --overwrite
+kubectl -n dev rollout status deployment/app
+curl -s localhost:8080/version
+```
+
+Resultado: CI con test, build y update-infra en verde; rolling update sin caída; `/version` devolvió `{"version":"v2"}`.
+
+Commits: `f0c64ca` y `2979cbd` en devops-demo-app; `758f1a9` en devops-demo-infra; `1014169` (diario del día 8) en devops-journey. Diario: `logs/2026-12-11-dia8.md`.
+
+Lecciones del día 8: un token con menos permisos de los necesarios da 403, no un error de autenticación; el flujo completo es push, CI, imagen por digest, commit en infra, Argo CD y rolling update; los scripts hacen que crear y destruir el laboratorio sea un solo comando.
+
+## Día 9: Argo CD fijado, Prometheus, Grafana y SLOs
+
+1. Argo CD fijado en `scripts/lab-up.sh` con la variable `ARGOCD_VERSION="v3.6.3"` y la URL entre comillas dobles: `.../argo-cd/${ARGOCD_VERSION}/manifests/install.yaml`. Se probó creando el laboratorio y comprobando la imagen `quay.io/argoproj/argocd:v3.6.3`.
+
+2. Helm v4.3.3 desde el binario oficial, con checksum:
+
+```bash
+cd /tmp
+curl -fsSLO https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+curl -fsSLO https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz.sha256sum
+sha256sum -c helm-v4.3.3-linux-amd64.tar.gz.sha256sum
+tar -xzf helm-v4.3.3-linux-amd64.tar.gz
+sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
+helm version --short
+```
+
+3. Prometheus y Grafana con el chart `kube-prometheus-stack` versión 96.2.1. Los valores están en `observability/kube-prometheus-stack-values.yaml` (Alertmanager y monitores de etcd, scheduler, controller-manager y kube-proxy desactivados, retención de 6 horas, selectores abiertos a todos los namespaces):
+
+```bash
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --version 96.2.1 -n monitoring --create-namespace \
+  -f observability/kube-prometheus-stack-values.yaml --wait --timeout 8m
+kubectl -n monitoring get secret monitoring-grafana -o jsonpath="{.data.admin-password}" | base64 -d; echo
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+```
+
+4. Métricas en la app: `prometheus-fastapi-instrumentator==7.1.0` en `requirements.txt` y, en `app/main.py`, `Instrumentator().instrument(app).expose(app)` tras crear la app. Test en `tests/test_metrics.py`. La versión 8.1.1 chocaba con `fastapi==0.115.0` por Starlette; se usó la 7.1.0.
+
+5. En `kubernetes/base/app.yaml`, el Service `app` recibió la etiqueta `app: app` y el puerto se llamó `http`. El ServiceMonitor (`observability/app-servicemonitor.yaml`) y las reglas (`observability/app-slo-rules.yaml`, con `release: monitoring`) se aplican con `kubectl apply`, no con Argo CD, porque dependen de CRDs de Prometheus.
+
+6. SLOs en `docs/slo.md`: disponibilidad 99,5 % (30 días), p95 menor a 300 ms y tasa de error menor a 1 %. Reglas `app:availability:ratio_rate5m` y `app:latency_p95:seconds_5m` más dos alertas. Comprobado con la API de Prometheus: disponibilidad igual a 1.
+
+7. Script `scripts/lab-observability.sh` para instalar todo de una vez después de `lab-up.sh`:
+
+```bash
+./scripts/lab-up.sh
+./scripts/lab-observability.sh
+# al terminar el día
+./scripts/lab-down.sh
+```
+
+Commits: `aeb836a` (métricas) en devops-demo-app; `797ecee`/`74598b2` (Argo CD fijado), `1314026`, `36e6f76` y `395d1a2` en devops-demo-infra; `4a21245` (diario del día 9) en devops-journey. Diario: `logs/2026-12-11-dia9.md`.
+
+Lecciones del día 9: fijar versiones (Argo CD, charts, librerías); pip se niega a instalar si hay conflicto y el error posterior de importación es solo consecuencia; comprobar siempre `pwd` antes de `git`; los recursos que dependen de CRDs van fuera de la carpeta de Argo CD; las reglas `record` no tienen campo `state` en la API de Prometheus.
+
 ## Plantilla de cierre de cada día
 
 ```bash
@@ -699,8 +796,8 @@ git add . && git commit -m "Día N: resumen" && git push
 - Las etiquetas de acciones de terceros pueden reescribirse: `trivy-action` fue comprometido en marzo de 2026; usar `v0.36.0` y, más adelante, fijar a un SHA de commit.
 - La app reinicia al arrancar en Kubernetes porque PostgreSQL aún no está listo.
 
-## Siguiente: Día 8
+## Siguiente: Día 10
 
-1. Que el CI de `devops-demo-app` actualice el digest de la imagen en `devops-demo-infra` tras publicar en GHCR.
-2. Fijar la versión de Argo CD en lugar de `stable`.
-3. Más adelante: Terraform con LocalStack, observabilidad (Prometheus, Grafana y Loki) y SLOs.
+1. Loki para logs y paneles en Grafana.
+2. Terraform con LocalStack.
+3. Subir FastAPI para poder usar `prometheus-fastapi-instrumentator` 8.x.
