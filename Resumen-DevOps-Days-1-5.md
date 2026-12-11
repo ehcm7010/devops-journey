@@ -1,0 +1,567 @@
+# DevOps Journey: resumen de los días 1 a 4 (11 dic 2026)
+
+Estado: Días 1 a 4 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
+
+## Estado actual
+
+- Herramientas instaladas: Docker, kubectl, k3d, Terraform y gh.
+- Repos en GitHub (usuario `ehcm7010`, rama `master`):
+  - `devops-journey`: diario en `logs/`.
+  - `devops-demo-app`: API FastAPI + PostgreSQL, tests, CI y manifiestos `k8s/`.
+- CI en verde: job `test` (pytest con Postgres) y job `build` (docker build + Trivy).
+- Clúster k3d `demo`: se destruye al terminar cada día.
+- Pendiente: entrada de diario del Día 3 y Día 4 en `devops-journey` si no se subieron; repo `devops-demo-infra` aún no creado.
+
+Reglas: todo se construye y se destruye el mismo día; cada sesión termina con commit en `devops-journey`; revisar `git status --short` antes de `git add .`.
+
+## Día 1: herramientas y repo de registro
+
+Primero identifica el código base de Ubuntu (en Mint no sirve `lsb_release -cs`):
+
+```bash
+. /etc/os-release && echo "$UBUNTU_CODENAME"
+```
+
+```bash
+UBU=$(. /etc/os-release && echo "$UBUNTU_CODENAME")
+
+sudo apt update
+sudo apt install -y ca-certificates curl gnupg wget
+
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+sudo chmod a+r /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $UBU stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+wget -O- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $UBU main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+sudo apt update && sudo apt install -y terraform
+
+out=$(mktemp)
+wget -nv -O$out https://cli.github.com/packages/githubcli-archive-keyring.gpg
+sudo cp $out /etc/apt/keyrings/githubcli-archive-keyring.gpg
+sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+sudo apt update && sudo apt install -y gh
+
+curl -LO "https://dl.k8s.io/release/$(curl -Ls https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
+```
+
+Permisos de Docker y verificación:
+
+```bash
+sudo usermod -aG docker $USER
+newgrp docker
+docker --version
+kubectl version --client
+k3d version
+terraform version
+gh --version
+```
+
+GitHub y repo de registro (el repo no existía; se crea con gh):
+
+```bash
+gh auth login
+gh api user --jq .login
+mkdir -p ~/devops && cd ~/devops
+gh repo create devops-journey --public --add-readme --clone
+cd devops-journey
+mkdir -p logs
+```
+
+Alias útil y permanente:
+
+```bash
+echo "alias k=kubectl" >> ~/.bashrc
+source ~/.bashrc
+```
+
+## Día 2: demo-app en Docker Compose
+
+```bash
+cd ~/devops
+gh repo create devops-demo-app --public --clone
+cd devops-demo-app
+mkdir -p app tests .github/workflows
+touch app/__init__.py
+```
+
+Archivos (ejecutar en bash; usan heredoc):
+
+```bash
+cat > requirements.txt <<'EOF'
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+psycopg2-binary==2.9.9
+pytest==8.3.3
+httpx==0.27.2
+EOF
+
+cat > app/database.py <<'EOF'
+import os
+import psycopg2
+
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql://demo:demo@localhost:5432/demo"
+)
+
+def get_conn():
+    return psycopg2.connect(DATABASE_URL)
+
+def init_db():
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS items (
+                    id SERIAL PRIMARY KEY,
+                    name TEXT NOT NULL
+                );
+            """)
+        conn.commit()
+EOF
+
+cat > app/models.py <<'EOF'
+from pydantic import BaseModel
+
+class ItemIn(BaseModel):
+    name: str
+
+class ItemOut(BaseModel):
+    id: int
+    name: str
+EOF
+
+cat > app/main.py <<'EOF'
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from .database import get_conn, init_db
+from .models import ItemIn, ItemOut
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+app = FastAPI(title="DevOps Demo API", lifespan=lifespan)
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+@app.get("/items", response_model=list[ItemOut])
+def list_items():
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name FROM items ORDER BY id;")
+            rows = cur.fetchall()
+    return [{"id": r[0], "name": r[1]} for r in rows]
+
+@app.post("/items", response_model=ItemOut, status_code=201)
+def create_item(item: ItemIn):
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO items (name) VALUES (%s) RETURNING id, name;",
+                (item.name,),
+            )
+            row = cur.fetchone()
+        conn.commit()
+    return {"id": row[0], "name": row[1]}
+EOF
+
+cat > Dockerfile <<'EOF'
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY app ./app
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+EOF
+
+cat > docker-compose.yaml <<'EOF'
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://demo:demo@db:5432/demo
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+EOF
+
+printf ".git\n.github\ntests\n__pycache__\n*.pyc\n.env\n.venv\n" > .dockerignore
+printf "__pycache__/\n*.pyc\n.env\n.venv*/\n.pytest_cache/\nbin/\nlib/\nlib64\npyvenv.cfg\n" > .gitignore
+```
+
+Probar (con espera, porque la app tarda unos segundos en aceptar conexiones):
+
+```bash
+docker compose up --build -d
+for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 1; done; echo
+curl -X POST http://localhost:8000/items -H "Content-Type: application/json" -d '{"name":"teclado"}'; echo
+curl http://localhost:8000/items; echo
+docker compose down -v
+```
+
+## Día 3: tests locales y CI
+
+Archivos de pytest y tests corregidos:
+
+```bash
+cat > pytest.ini <<'EOF'
+[pytest]
+pythonpath = .
+testpaths = tests
+EOF
+
+cat > tests/test_health.py <<'EOF'
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+def test_health():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+EOF
+
+cat > tests/test_items.py <<'EOF'
+from fastapi.testclient import TestClient
+from app.main import app
+
+
+def test_create_and_list_items():
+    with TestClient(app) as client:
+        created = client.post("/items", json={"name": "teclado"})
+        assert created.status_code == 201
+        assert created.json()["name"] == "teclado"
+
+        listed = client.get("/items")
+        assert listed.status_code == 200
+        assert any(item["name"] == "teclado" for item in listed.json())
+EOF
+```
+
+Ejecutar tests en local (el entorno se llama `.venv`):
+
+```bash
+sudo apt install -y python3-venv
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+docker compose up -d db
+until docker compose exec -T db pg_isready -U demo; do sleep 1; done
+pytest -v
+docker compose down -v
+deactivate
+```
+
+Workflow de CI (`.github/workflows/ci.yaml`):
+
+```bash
+cat > .github/workflows/ci.yaml <<'EOF'
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: demo
+          POSTGRES_PASSWORD: demo
+          POSTGRES_DB: demo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U demo"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://demo:demo@localhost:5432/demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pytest -v
+
+  build:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t devops-demo-app:ci .
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: devops-demo-app:ci
+          severity: CRITICAL
+          exit-code: "0"
+EOF
+```
+
+Publicar y observar:
+
+```bash
+git status --short
+git add .
+git commit -m "Configurar pytest y CI"
+git push
+gh run watch
+gh run view --log-failed
+```
+
+## Día 4: k3d y despliegue
+
+```bash
+k3d cluster create demo --agents 1 -p "8080:80@loadbalancer"
+kubectl get nodes
+cd ~/devops/devops-demo-app
+docker build -t devops-demo-app:local .
+k3d image import devops-demo-app:local -c demo
+mkdir -p k8s
+```
+
+Manifiestos `k8s/postgres.yaml` y `k8s/app.yaml`:
+
+```bash
+cat > k8s/postgres.yaml <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - name: POSTGRES_USER
+              value: demo
+            - name: POSTGRES_PASSWORD
+              value: demo
+            - name: POSTGRES_DB
+              value: demo
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "demo"]
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  selector:
+    app: db
+  ports:
+    - port: 5432
+      targetPort: 5432
+EOF
+
+cat > k8s/app.yaml <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: app
+  template:
+    metadata:
+      labels:
+        app: app
+    spec:
+      containers:
+        - name: api
+          image: devops-demo-app:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_URL
+              value: postgresql://demo:demo@db:5432/demo
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector:
+    app: app
+  ports:
+    - port: 80
+      targetPort: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app
+                port:
+                  number: 80
+EOF
+```
+
+Desplegar y probar:
+
+```bash
+kubectl apply -f k8s/
+kubectl rollout status deployment/db --timeout=120s
+kubectl rollout status deployment/app --timeout=120s
+kubectl get pods
+for i in $(seq 1 30); do curl -sf http://localhost:8080/health && break; sleep 1; done; echo
+curl -X POST http://localhost:8080/items -H "Content-Type: application/json" -d '{"name":"teclado"}'; echo
+curl http://localhost:8080/items; echo
+```
+
+Diagnóstico si algo falla:
+
+```bash
+kubectl describe pod -l app=app | tail -30
+kubectl logs deployment/app --tail 30
+```
+
+Destruir al terminar el día:
+
+```bash
+k3d cluster delete demo
+```
+
+## Día 5: initContainer, Secret y Kustomize
+
+```bash
+cd ~/devops/devops-demo-app
+k3d cluster create demo --agents 1 -p "8080:80@loadbalancer"
+docker build -t devops-demo-app:local .
+k3d image import devops-demo-app:local -c demo
+```
+
+initContainer que espera a PostgreSQL (se inserta en `k8s/base/app.yaml`, dentro del `spec` del pod):
+
+```yaml
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.36
+          command: ['sh', '-c', 'until nc -z db 5432; do echo esperando a db; sleep 2; done']
+```
+
+Credenciales desde Secret: `POSTGRES_USER` y `POSTGRES_PASSWORD` con `secretKeyRef` a `db-credentials`; en la app `DATABASE_URL` vale `postgresql://$(DB_USER):$(DB_PASSWORD)@db:5432/demo`, con `DB_USER` y `DB_PASSWORD` definidas antes.
+
+Kustomize:
+
+```bash
+mkdir -p k8s/base k8s/overlays/dev
+git mv k8s/app.yaml k8s/postgres.yaml k8s/base/
+# k8s/base/kustomization.yaml lista postgres.yaml y app.yaml
+# k8s/overlays/dev/kustomization.yaml: namespace dev, resources (namespace.yaml y ../../base) y secretGenerator db-credentials
+kubectl kustomize k8s/overlays/dev
+kubectl apply -k k8s/overlays/dev
+kubectl -n dev rollout status deployment/db
+kubectl -n dev rollout status deployment/app
+kubectl -n dev get pods
+curl -s -X POST localhost:8080/items -H 'Content-Type: application/json' -d '{"name":"prueba"}'
+curl -s localhost:8080/items
+k3d cluster delete demo
+```
+
+Commits: `139dbd8` (initContainer y Secret) y `d27b633` (Kustomize). Diario: `logs/2026-12-11-dia5.md`.
+
+Lecciones del día 5: `kubectl delete -f` sobre una carpeta con `kustomization.yaml` da un error inocuo; hay que borrar el despliegue de `default` antes de aplicar el overlay (dos Ingress con la misma ruta); el Secret generado lleva sufijo con hash; las credenciales del overlay van en Git solo por ser un laboratorio local.
+
+## Plantilla de cierre de cada día
+
+```bash
+cd ~/devops/devops-demo-app
+git status --short
+git add . && git commit -m "Descripción del día" && git push
+
+cd ~/devops/devops-journey
+cat > logs/AAAA-MM-DD-diaN.md <<'EOF'
+# AAAA-MM-DD — Día N
+
+- Qué hice.
+- Errores resueltos.
+- Pendiente.
+EOF
+git add . && git commit -m "Día N: resumen" && git push
+```
+
+## Lecciones aprendidas
+
+- En Linux Mint usar `UBUNTU_CODENAME` y no `lsb_release -cs` ni un nombre fijo.
+- Heredocs solo en bash; no mezclar con fish.
+- Esperar a que la app responda antes de hacer `curl` (bucle con `sleep`).
+- `pytest.ini` con `pythonpath = .` y `testpaths = tests`; si no, pytest recoge tests de `.venv` y no encuentra `app`.
+- `TestClient` necesita `with` para ejecutar el `lifespan` y crear la tabla.
+- Revisar `git status --short` antes de `git add .` para no subir entornos virtuales.
+- Estar en el directorio correcto antes de comprobar `git status` (repo de la app, no el del diario).
+- Las etiquetas de acciones de terceros pueden reescribirse: `trivy-action` fue comprometido en marzo de 2026; usar `v0.36.0` y, más adelante, fijar a un SHA de commit.
+- La app reinicia al arrancar en Kubernetes porque PostgreSQL aún no está listo.
+
+## Siguiente: Día 6
+
+1. Crear el repo `devops-demo-infra` (terraform/, kubernetes/, argocd/, observability/, docs/).
+2. Publicar la imagen en GHCR desde el CI.
+3. Fijar las acciones a un SHA y actualizar `checkout` y `setup-python`.
+4. Más adelante: Terraform con LocalStack, Argo CD y observabilidad.
