@@ -1,6 +1,6 @@
-# DevOps Journey: resumen de los días 1 a 4 (11 dic 2026)
+# DevOps Journey: resumen de los días 1 a 6 (11 dic 2026)
 
-Estado: Días 1 a 4 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
+Estado: Días 1 a 6 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
 
 ## Estado actual
 
@@ -529,6 +529,68 @@ Commits: `139dbd8` (initContainer y Secret) y `d27b633` (Kustomize). Diario: `lo
 
 Lecciones del día 5: `kubectl delete -f` sobre una carpeta con `kustomization.yaml` da un error inocuo; hay que borrar el despliegue de `default` antes de aplicar el overlay (dos Ingress con la misma ruta); el Secret generado lleva sufijo con hash; las credenciales del overlay van en Git solo por ser un laboratorio local.
 
+## Día 6: repo de infraestructura, GHCR y CI endurecido
+
+Repo de infraestructura:
+
+```bash
+cd ~/devops
+gh repo create devops-demo-infra --public --add-readme --clone
+cd devops-demo-infra
+mkdir -p terraform kubernetes argocd observability docs
+for d in terraform kubernetes argocd observability docs; do touch $d/.gitkeep; done
+cp -r ../devops-demo-app/k8s/* kubernetes/
+git status --short
+git add . && git commit -m "Estructura inicial y manifiestos de Kubernetes" && git push
+```
+
+SHA de cada acción (tag a commit):
+
+```bash
+cd ~/devops/devops-demo-app
+for par in actions/checkout actions/setup-python docker/login-action docker/build-push-action aquasecurity/trivy-action:v0.36.0; do
+  repo=${par%%:*}
+  tag=${par#*:}
+  [ "$tag" = "$par" ] && tag=$(gh api repos/$repo/releases/latest --jq .tag_name)
+  sha=$(gh api repos/$repo/commits/$tag --jq .sha)
+  echo "$repo $tag $sha"
+done
+```
+
+Versiones fijadas el 11 dic 2026 en `.github/workflows/ci.yaml`: checkout v7.0.1, setup-python v7.1.0, login-action v4.8.0, build-push-action v7.4.0 y trivy-action v0.36.0. El workflow usa `permissions: contents: read` global y `packages: write` solo en el job `build`. Ese job construye, escanea con Trivy y, solo en `push`, hace login en GHCR y publica `ghcr.io/ehcm7010/devops-demo-app` con las etiquetas del SHA del commit y `latest`.
+
+Comprobar la imagen y desplegarla desde GHCR:
+
+```bash
+docker logout ghcr.io
+docker pull ghcr.io/ehcm7010/devops-demo-app:latest
+```
+
+En `devops-demo-infra/kubernetes/overlays/dev/kustomization.yaml` se añade, con el digest que muestra el pull:
+
+```yaml
+images:
+  - name: devops-demo-app
+    newName: ghcr.io/ehcm7010/devops-demo-app
+    digest: sha256:9fad147c58b1d6edfbce017ae73210b50a7754bd840910bf8d1d0b0061e4e25c
+```
+
+Prueba en un clúster limpio, sin `docker build` ni `k3d image import`:
+
+```bash
+k3d cluster create demo --agents 1 -p "8080:80@loadbalancer"
+kubectl apply -k kubernetes/overlays/dev
+kubectl -n dev rollout status deployment/db
+kubectl -n dev rollout status deployment/app
+curl -s -X POST localhost:8080/items -H 'Content-Type: application/json' -d '{"name":"desde-ghcr"}'
+curl -s localhost:8080/items
+k3d cluster delete demo
+```
+
+Commits: `97922f7` (CI en devops-demo-app), `a74092f` (overlay en devops-demo-infra). Diario: `logs/2026-12-11-dia6.md`.
+
+Lecciones del día 6: un tag de acción puede reescribirse y un SHA no; los PR construyen y escanean pero no publican; la imagen en GHCR se descargó sin credenciales; fijar por digest hace el despliegue reproducible y `latest` no.
+
 ## Plantilla de cierre de cada día
 
 ```bash
@@ -559,9 +621,9 @@ git add . && git commit -m "Día N: resumen" && git push
 - Las etiquetas de acciones de terceros pueden reescribirse: `trivy-action` fue comprometido en marzo de 2026; usar `v0.36.0` y, más adelante, fijar a un SHA de commit.
 - La app reinicia al arrancar en Kubernetes porque PostgreSQL aún no está listo.
 
-## Siguiente: Día 6
+## Siguiente: Día 7
 
-1. Crear el repo `devops-demo-infra` (terraform/, kubernetes/, argocd/, observability/, docs/).
-2. Publicar la imagen en GHCR desde el CI.
-3. Fijar las acciones a un SHA y actualizar `checkout` y `setup-python`.
-4. Más adelante: Terraform con LocalStack, Argo CD y observabilidad.
+1. Instalar Argo CD en k3d.
+2. Crear en `devops-demo-infra/argocd/` una Application que apunte a `kubernetes/overlays/dev`.
+3. Comprobar que un cambio en Git llega al clúster sin `kubectl apply`.
+4. Más adelante: automatizar la actualización del digest desde el CI, Terraform con LocalStack y observabilidad.
