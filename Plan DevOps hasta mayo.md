@@ -1,0 +1,357 @@
+# Plan DevOps hasta mayo 2027
+
+Documento consolidado a partir de la conversación original. Objetivo: obtener una plaza relacionada con DevOps/plataforma en el trabajo en mayo, con evidencia pública en GitHub.
+
+Reglas del laboratorio:
+- Linux Mint, paso a paso, comando por comando.
+- Costo mínimo: todo se construye y se destruye el mismo día.
+- Cada sesión termina con evidencia, commit en `devops-journey` y destrucción del laboratorio.
+- Regla de oro con la IA: no aceptar código que no puedas explicar línea por línea.
+
+## 1. Curso de 24 semanas
+
+| Fase | Semanas | Tema | Entregable |
+|---|---|---|---|
+| 1 | 1-4 (dic-ene) | Linux, redes, Git, Bash/Python | Repo con scripts documentados |
+| 2 | 5-8 (ene-feb) | Docker, Compose, Trivy, imágenes multi-stage | App dockerizada en un registry |
+| 3 | 9-12 (feb-mar) | GitHub Actions, OIDC, SAST, secretos | Pipeline build-test-deploy |
+| 4 | 13-16 (mar) | AWS (VPC, IAM, S3, RDS, EKS), Terraform, Ansible, Vault | Infra que se crea y destruye con un comando |
+| 5 | 17-20 (abr) | Kubernetes, Helm, Kustomize, Argo CD | App en K8s gestionada por GitOps |
+| 6 | 21-24 (may) | Prometheus, Grafana, Loki, OpenTelemetry, SLOs, Kyverno | Proyecto integrador completo |
+
+Certificaciones sugeridas: AWS Solutions Architect Associate (o Cloud Practitioner) y Terraform Associate o CKA.
+
+Estrategia para la plaza:
+- Hablar con tu manager en enero, no en abril.
+- Ofrecerte como apoyo al equipo de infraestructura/plataforma.
+- Documentar cada proyecto con README claro.
+- Preparar tres historias de incidentes o automatizaciones con métricas.
+- Hacer simulacros de entrevista con IA.
+
+Rutina semanal: 8-10 h en bloques de 90 min; un día de teoría, dos de laboratorio, uno de proyecto; viernes de repaso.
+
+## 2. Proyecto integrador: plataforma interna
+
+Una API (FastAPI + PostgreSQL) desplegada de forma repetible, segura y observable.
+
+Arquitectura objetivo:
+- Repo de aplicación: código, Dockerfile multi-stage, tests.
+- Repo de infraestructura: Terraform (VPC, EKS, RDS, IAM), manifiestos de Kubernetes, Argo CD.
+- GitHub Actions con OIDC hacia AWS, escaneo con Trivy y push de imagen.
+- Kubernetes con Helm o Kustomize; Argo CD para GitOps.
+- Prometheus, Grafana y Loki con dashboard y alerta de SLO.
+
+Fases de 6 semanas:
+1. Alcance, repos, app y Dockerfile, diagrama.
+2. Terraform: red, clúster y base de datos; apply y destroy.
+3. CI/CD con build, tests, Trivy y push.
+4. Helm y Argo CD; un cambio en el repo se refleja sin intervención manual.
+5. Observabilidad: métricas, dashboard, logs y alerta de SLO.
+6. Romper cosas a propósito, runbook y demo.
+
+Entregables: README, diagrama, SLOs en una página, runbook con tres incidentes y demo de 10 minutos.
+
+SLOs propuestos: disponibilidad 99.5 % mensual, latencia p95 menor a 300 ms, tasa de error menor a 1 %.
+
+## 3. Estrategia de costo casi cero
+
+- Kubernetes local con k3d.
+- AWS simulado con LocalStack para Terraform, S3, IAM y RDS.
+- AWS real solo en sesiones cortas de validación, con `terraform destroy` el mismo día.
+- GitHub Actions gratis en repos públicos.
+- Si creas una cuenta AWS nueva, el plan gratuito dura 6 meses y los créditos caducan a los 12; usa LocalStack como entorno principal.
+
+## 4. Repositorios
+
+- `devops-journey`: registro diario en `logs/`.
+- `devops-demo-app`: la aplicación.
+- `devops-demo-infra`: Terraform, Kubernetes, Argo CD, observabilidad y docs.
+
+Estructura de `devops-demo-infra`:
+
+```
+devops-demo-infra/
+├── terraform/
+│   ├── modules/{network,eks,database}/
+│   └── environments/dev/{main.tf,variables.tf,outputs.tf,backend.tf}
+├── kubernetes/
+│   ├── base/{deployment.yaml,service.yaml,ingress.yaml,kustomization.yaml}
+│   └── overlays/dev/kustomization.yaml
+├── argocd/application.yaml
+├── observability/{prometheus/values.yaml,grafana/dashboard.json,alerts/slo-rules.yaml}
+├── docs/{architecture.md,runbook.md,slo.md}
+└── README.md
+```
+
+## 5. Día 1: preparar Linux Mint (versión corregida)
+
+Corrección importante: los comandos originales fijaban `noble` en el repo de Docker y usaban `lsb_release -cs` para HashiCorp. En Linux Mint, `lsb_release -cs` devuelve el nombre de Mint y no el de Ubuntu, y `noble` solo vale para Mint 22. Aquí se usa el código base de Ubuntu:
+
+```bash
+. /etc/os-release && echo "$UBUNTU_CODENAME"
+```
+
+### Bloque 1: instalar herramientas
+
+```bash
+UBU=$(. /etc/os-release && echo "$UBUNTU_CODENAME")
+
+sudo apt update
+sudo apt install -y ca-certificates curl gnupg wget
+
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+sudo chmod a+r /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $UBU stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+wget -O- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $UBU main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+sudo apt update && sudo apt install -y terraform
+
+out=$(mktemp)
+wget -nv -O$out https://cli.github.com/packages/githubcli-archive-keyring.gpg
+sudo cp $out /etc/apt/keyrings/githubcli-archive-keyring.gpg
+sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+sudo apt update && sudo apt install -y gh
+
+curl -LO "https://dl.k8s.io/release/$(curl -Ls https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
+```
+
+### Bloque 2: permisos y verificación
+
+```bash
+sudo usermod -aG docker $USER
+newgrp docker
+docker --version
+kubectl version --client
+k3d version
+terraform version
+gh --version
+```
+
+### Bloque 3: GitHub y repo de registro
+
+```bash
+gh auth login          # GitHub.com, HTTPS, navegador
+gh api user --jq .login
+mkdir -p ~/devops && cd ~/devops
+gh repo create devops-journey --public --add-readme --clone
+cd devops-journey
+mkdir -p logs
+```
+
+### Bloque 4: primera entrada
+
+```bash
+cat > logs/2026-12-11.md <<'LOG'
+# 2026-12-11 — Día 1
+
+## Instalado en Linux Mint
+- Docker, kubectl, k3d, Terraform y GitHub CLI.
+
+## Siguiente paso
+- Crear el repositorio de la aplicación demo.
+LOG
+git add .
+git commit -m "Día 1: entorno base instalado"
+git push
+```
+
+Nota sobre fish: los heredocs y `VAR=$(...)` no funcionan en fish. Ejecuta estos bloques en bash.
+
+## 6. Día 2: demo-app (FastAPI + PostgreSQL)
+
+```bash
+cd ~/devops
+gh repo create devops-demo-app --public --clone
+cd devops-demo-app
+mkdir -p app tests .github/workflows
+touch app/__init__.py
+```
+
+```bash
+cat > requirements.txt <<'EOF'
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+psycopg2-binary==2.9.9
+pytest==8.3.3
+httpx==0.27.2
+EOF
+
+cat > app/database.py <<'EOF'
+import os
+import psycopg2
+
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql://demo:demo@localhost:5432/demo"
+)
+
+def get_conn():
+    return psycopg2.connect(DATABASE_URL)
+
+def init_db():
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS items (
+                    id SERIAL PRIMARY KEY,
+                    name TEXT NOT NULL
+                );
+            """)
+        conn.commit()
+EOF
+
+cat > app/models.py <<'EOF'
+from pydantic import BaseModel
+
+class ItemIn(BaseModel):
+    name: str
+
+class ItemOut(BaseModel):
+    id: int
+    name: str
+EOF
+
+cat > app/main.py <<'EOF'
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from .database import get_conn, init_db
+from .models import ItemIn, ItemOut
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+app = FastAPI(title="DevOps Demo API", lifespan=lifespan)
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+@app.get("/items", response_model=list[ItemOut])
+def list_items():
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name FROM items ORDER BY id;")
+            rows = cur.fetchall()
+    return [{"id": r[0], "name": r[1]} for r in rows]
+
+@app.post("/items", response_model=ItemOut, status_code=201)
+def create_item(item: ItemIn):
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO items (name) VALUES (%s) RETURNING id, name;",
+                (item.name,),
+            )
+            row = cur.fetchone()
+        conn.commit()
+    return {"id": row[0], "name": row[1]}
+EOF
+
+cat > Dockerfile <<'EOF'
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY app ./app
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+EOF
+
+cat > docker-compose.yaml <<'EOF'
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://demo:demo@db:5432/demo
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+EOF
+
+printf ".git\n.github\ntests\n__pycache__\n*.pyc\n.env\n" > .dockerignore
+printf "__pycache__/\n*.pyc\n.env\n.venv/\n.pytest_cache/\n" > .gitignore
+
+cat > tests/test_health.py <<'EOF'
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+def test_health():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+EOF
+
+cat > tests/test_items.py <<'EOF'
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+def test_create_and_list_items():
+    created = client.post("/items", json={"name": "teclado"})
+    assert created.status_code == 201
+    assert created.json()["name"] == "teclado"
+
+    listed = client.get("/items")
+    assert listed.status_code == 200
+    assert any(item["name"] == "teclado" for item in listed.json())
+EOF
+
+printf "# DevOps Demo App\n\nAPI en FastAPI con PostgreSQL, base del proyecto integrador.\n\n## Endpoints\n- GET /health\n- GET /items\n- POST /items\n\n## Ejecutar en local\n\n    docker compose up --build\n" > README.md
+```
+
+Probar y destruir:
+
+```bash
+docker compose up --build -d
+docker compose ps
+curl http://localhost:8000/health
+curl -X POST http://localhost:8000/items -H "Content-Type: application/json" -d '{"name":"teclado"}'
+curl http://localhost:8000/items
+
+docker compose down -v
+git add .
+git commit -m "Estructura inicial de la app con FastAPI y PostgreSQL"
+git push
+```
+
+Nota: `test_items.py` necesita PostgreSQL disponible; ejecútalo con la base de datos levantada o dentro del pipeline con un servicio de Postgres.
+
+## 7. Siguientes pasos
+
+1. Pipeline `ci.yaml` (build, test, Trivy, push de imagen).
+2. Clúster k3d local, desplegar la API y destruirlo al final del día.
+3. Repo `devops-demo-infra` con Kustomize y Argo CD.
+4. Terraform contra LocalStack y, al final, AWS real en sesiones cortas.
+5. Observabilidad y SLOs.
