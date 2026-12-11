@@ -1,16 +1,17 @@
-# DevOps Journey: resumen de los días 1 a 6 (11 dic 2026)
+# DevOps Journey: resumen de los días 1 a 7 (11 dic 2026)
 
-Estado: Días 1 a 6 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
+Estado: Días 1 a 7 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
 
 ## Estado actual
 
 - Herramientas instaladas: Docker, kubectl, k3d, Terraform y gh.
-- Repos en GitHub (usuario `ehcm7010`, rama `master`):
-  - `devops-journey`: diario en `logs/`.
-  - `devops-demo-app`: API FastAPI + PostgreSQL, tests, CI y manifiestos `k8s/`.
-- CI en verde: job `test` (pytest con Postgres) y job `build` (docker build + Trivy).
-- Clúster k3d `demo`: se destruye al terminar cada día.
-- Pendiente: entrada de diario del Día 3 y Día 4 en `devops-journey` si no se subieron; repo `devops-demo-infra` aún no creado.
+- Repos en GitHub (usuario `ehcm7010`):
+  - `devops-journey` (rama `main`): diario en `logs/` y este resumen.
+  - `devops-demo-app` (rama `master`): API FastAPI + PostgreSQL, tests, CI y manifiestos `k8s/`.
+  - `devops-demo-infra` (rama `main`): `kubernetes/` (Kustomize con `base` y `overlays/dev`), `argocd/` (Application `demo-app`) y carpetas vacías para `terraform/`, `observability/` y `docs/`.
+- CI en verde: job `test` (pytest con Postgres) y job `build` (docker build, Trivy y publicación en `ghcr.io/ehcm7010/devops-demo-app`), con las acciones fijadas a SHA.
+- Despliegue: Argo CD lee `kubernetes/overlays/dev` de `devops-demo-infra`; la imagen se fija por digest en el overlay.
+- Clúster k3d `demo`: se destruye al terminar cada día y Argo CD se reinstala al empezar.
 
 Reglas: todo se construye y se destruye el mismo día; cada sesión termina con commit en `devops-journey`; revisar `git status --short` antes de `git add .`.
 
@@ -591,6 +592,83 @@ Commits: `97922f7` (CI en devops-demo-app), `a74092f` (overlay en devops-demo-in
 
 Lecciones del día 6: un tag de acción puede reescribirse y un SHA no; los PR construyen y escanean pero no publican; la imagen en GHCR se descargó sin credenciales; fijar por digest hace el despliegue reproducible y `latest` no.
 
+## Día 7: Argo CD y GitOps
+
+Clúster limpio e instalación de Argo CD:
+
+```bash
+k3d cluster create demo --agents 1 -p "8080:80@loadbalancer"
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+kubectl -n argocd rollout status deployment/argocd-server
+kubectl -n argocd get pods
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo
+```
+
+`--server-side` es necesario porque algunos CRDs superan el límite de tamaño de anotación del `apply` normal. La contraseña del usuario `admin` está en ese Secret y no debe compartirse.
+
+Application en `devops-demo-infra/argocd/demo-app.yaml`:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ehcm7010/devops-demo-infra.git
+    targetRevision: main
+    path: kubernetes/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+```
+
+```bash
+cd ~/devops/devops-demo-infra
+git add argocd/ && git commit -m "Argo CD: Application demo-app" && git push
+kubectl apply -f argocd/demo-app.yaml
+kubectl -n argocd get applications -w
+kubectl -n dev get pods
+curl -s -X POST localhost:8080/items -H 'Content-Type: application/json' -d '{"name":"gitops"}'
+curl -s localhost:8080/items
+```
+
+Prueba de GitOps: cambiar réplicas desde Git y probar selfHeal.
+
+```bash
+cat >> kubernetes/overlays/dev/kustomization.yaml <<'EOF'
+replicas:
+  - name: app
+    count: 2
+EOF
+kubectl kustomize kubernetes/overlays/dev | grep "replicas:"
+git add kubernetes/ && git commit -m "Overlay dev: 2 réplicas de la app" && git push
+kubectl -n argocd annotate application demo-app argocd.argoproj.io/refresh=hard --overwrite
+kubectl -n dev get pods -w
+kubectl -n dev scale deployment app --replicas=1
+kubectl -n dev get pods -w
+```
+
+Interfaz web, en una segunda terminal: `kubectl -n argocd port-forward svc/argocd-server 8081:443` y abrir `https://localhost:8081` con el usuario `admin`. Se usa el puerto 8081 porque el 8080 lo ocupa el Ingress de k3d.
+
+Cierre:
+
+```bash
+k3d cluster delete demo
+k3d cluster list
+```
+
+Commits: `4833350` (Application) y `7040991` (2 réplicas) en devops-demo-infra; `3e87848` (diario del día 7) en devops-journey. Diario: `logs/2026-12-11-dia7.md`.
+
+Lecciones del día 7: Git manda y un cambio manual con `kubectl` es revertido por `selfHeal`; Argo CD revisa Git cada 3 minutos y la anotación `refresh=hard` fuerza la revisión; la Application se aplica a mano una sola vez y el resto sale de Git; el clúster se destruye cada día, así que Argo CD se reinstala al empezar; hay que escribir con cuidado `--replicas=1`, porque un error como `--replicas=1=1` pasó sin quejas.
+
 ## Plantilla de cierre de cada día
 
 ```bash
@@ -621,9 +699,8 @@ git add . && git commit -m "Día N: resumen" && git push
 - Las etiquetas de acciones de terceros pueden reescribirse: `trivy-action` fue comprometido en marzo de 2026; usar `v0.36.0` y, más adelante, fijar a un SHA de commit.
 - La app reinicia al arrancar en Kubernetes porque PostgreSQL aún no está listo.
 
-## Siguiente: Día 7
+## Siguiente: Día 8
 
-1. Instalar Argo CD en k3d.
-2. Crear en `devops-demo-infra/argocd/` una Application que apunte a `kubernetes/overlays/dev`.
-3. Comprobar que un cambio en Git llega al clúster sin `kubectl apply`.
-4. Más adelante: automatizar la actualización del digest desde el CI, Terraform con LocalStack y observabilidad.
+1. Que el CI de `devops-demo-app` actualice el digest de la imagen en `devops-demo-infra` tras publicar en GHCR.
+2. Fijar la versión de Argo CD en lugar de `stable`.
+3. Más adelante: Terraform con LocalStack, observabilidad (Prometheus, Grafana y Loki) y SLOs.
