@@ -1,0 +1,13 @@
+# Diario
+
+| Día | Tema | Entrada |
+|---|---|---|
+| 1 | Herramientas y repositorio de registro | [dia-01](dia-01.md) |
+| 2 | Aplicación de prueba con Docker Compose | [2026-12-11](2026-12-11.md) |
+| 3 | Tests con pytest y CI en GitHub Actions | [dia 3](2026-12-11-dia3.md) |
+| 4 | Kubernetes con k3d | [dia 4](2026-12-11-dia4.md) |
+| 5 | initContainer, Secret y Kustomize | [dia 5](2026-12-11-dia5.md) |
+| 6 | Repositorio de infraestructura, GHCR y CI endurecido | [dia 6](2026-12-11-dia6.md) |
+| 7 | Argo CD y GitOps | [dia 7](2026-12-11-dia7.md) |
+| 8 | El CI actualiza el digest de la imagen en infraestructura | [dia 8](2026-12-11-dia8.md) |
+| 9 | Argo CD fijado, Prometheus, Grafana y SLOs | [dia 9](2026-12-11-dia9.md) |
