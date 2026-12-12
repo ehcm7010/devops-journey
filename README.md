@@ -10,7 +10,7 @@ Diario público de mi ruta hacia un puesto de DevOps y plataforma. Cada día con
 ## Documentos
 
 - [Plan hasta mayo de 2027](PLAN.md)
-- [Resumen de los días 1 a 9](docs/Resumen-DevOps-Days-1-9.md)
+- [Resumen de los días 1 a 10](docs/Resumen-DevOps.md)
 - [Registro de la conversación (PDF)](docs/registro-conversacion.pdf)
 
 ## Repositorios del laboratorio

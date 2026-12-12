@@ -801,3 +801,26 @@ git add . && git commit -m "Día N: resumen" && git push
 1. Loki para logs y paneles en Grafana.
 2. Terraform con LocalStack.
 3. Subir FastAPI para poder usar `prometheus-fastapi-instrumentator` 8.x.
+
+## Día 10 - Logs con Loki y Alloy
+
+Versiones fijadas: Loki chart 7.7.0 (app 3.6.20), Alloy chart 1.16.1 (app v1.22.1), kube-prometheus-stack 96.2.1.
+
+Archivos en devops-demo-infra:
+- observability/loki-values.yaml: modo monolítico, TSDB v13, disco local de 5 Gi, sin autenticación, cachés ni MinIO.
+- observability/alloy-values.yaml: Deployment de una réplica con loki.source.kubernetes y etiquetas namespace, pod y container.
+- observability/loki-datasource.yaml: ConfigMap con la etiqueta grafana_datasource para añadir Loki a Grafana.
+- scripts/lab-observability.sh: instala Prometheus, Loki y Alloy; se puede repetir sin errores.
+
+Comandos de comprobación:
+- kubectl port-forward -n monitoring svc/loki 3100:3100
+- curl -s http://127.0.0.1:3100/loki/api/v1/labels
+- En Grafana Explore: {namespace="dev", container="api"}
+
+Lecciones:
+- Promtail está obsoleto; se usa Alloy.
+- loki.source.kubernetes en un DaemonSet duplica los logs; se usa una sola réplica.
+- Los datasources de Grafana se versionan como ConfigMap.
+
+Estado: laboratorio destruido, repos al día, costo en cero.
+Siguiente: probar todo desde cero (lab-down, lab-up, lab-observability), dashboard y alertas con Loki, Terraform con LocalStack y actualizar FastAPI.
