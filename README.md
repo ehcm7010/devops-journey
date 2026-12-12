@@ -5,7 +5,7 @@ Diario público de mi ruta hacia un puesto de DevOps y plataforma. Cada día con
 ## Documentos
 
 - [Plan hasta mayo de 2027](PLAN.md)
-- [Resumen de los días 1 a 9: comandos finales y lecciones](Resumen-DevOps-Days-1-9.md)
+- [Resumen de los días 1 a 9: comandos finales y lecciones](docs/Resumen-DevOps-Days-1-9.md)
 - [Registro completo de la conversación (PDF)](docs/registro-conversacion.pdf)
 
 ## Repositorios del laboratorio
