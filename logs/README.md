@@ -11,3 +11,4 @@
 | 7 | Argo CD y GitOps | [dia 7](2026-12-11-dia7.md) |
 | 8 | El CI actualiza el digest de la imagen en infraestructura | [dia 8](2026-12-11-dia8.md) |
 | 9 | Argo CD fijado, Prometheus, Grafana y SLOs | [dia 9](2026-12-11-dia9.md) |
+| 10 | Loki y Alloy: logs en Grafana | [dia 10](2026-12-12-dia10.md) |
