@@ -162,8 +162,6 @@ git commit -m "Día 1: entorno base instalado"
 git push
 ```
 
-Nota sobre fish: los heredocs y `VAR=$(...)` no funcionan en fish. Ejecuta estos bloques en bash.
-
 ## 6. Día 2: demo-app (FastAPI + PostgreSQL)
 
 ```bash
@@ -331,27 +329,136 @@ EOF
 printf "# DevOps Demo App\n\nAPI en FastAPI con PostgreSQL, base del proyecto integrador.\n\n## Endpoints\n- GET /health\n- GET /items\n- POST /items\n\n## Ejecutar en local\n\n    docker compose up --build\n" > README.md
 ```
 
-Probar y destruir:
+Probar y destruir (con espera, porque la app tarda unos segundos en aceptar conexiones):
 
 ```bash
 docker compose up --build -d
-docker compose ps
-curl http://localhost:8000/health
-curl -X POST http://localhost:8000/items -H "Content-Type: application/json" -d '{"name":"teclado"}'
-curl http://localhost:8000/items
-
+for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 1; done; echo
+curl -X POST http://localhost:8000/items -H "Content-Type: application/json" -d '{"name":"teclado"}'; echo
+curl http://localhost:8000/items; echo
 docker compose down -v
-git add .
-git commit -m "Estructura inicial de la app con FastAPI y PostgreSQL"
-git push
 ```
 
-Nota: `test_items.py` necesita PostgreSQL disponible; ejecútalo con la base de datos levantada o dentro del pipeline con un servicio de Postgres.
+Si `/health` no responde, revisa `docker compose logs app --tail 30` antes de destruir.
 
-## 7. Siguientes pasos
+Registrar el Día 2:
 
-1. Pipeline `ci.yaml` (build, test, Trivy, push de imagen).
-2. Clúster k3d local, desplegar la API y destruirlo al final del día.
-3. Repo `devops-demo-infra` con Kustomize y Argo CD.
-4. Terraform contra LocalStack y, al final, AWS real en sesiones cortas.
-5. Observabilidad y SLOs.
+```bash
+cd ~/devops/devops-journey
+printf "# 2026-12-11 — Día 2\n\n- App FastAPI + PostgreSQL con Docker Compose.\n- Probados /health y /items. Laboratorio destruido con docker compose down -v.\n" > logs/2026-12-11-dia2.md
+git add . && git commit -m "Día 2: demo-app local funcionando" && git push
+```
+
+Nota: la rama por defecto de tus repos es `master`, no `main`.
+
+## 7. Día 3: pruebas locales y CI
+
+```bash
+cd ~/devops/devops-demo-app
+sudo apt install -y python3-venv
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+docker compose up -d db
+until docker compose exec -T db pg_isready -U demo; do sleep 1; done
+pytest -v
+docker compose down -v
+deactivate
+```
+
+Workflow `.github/workflows/ci.yaml`:
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: demo
+          POSTGRES_PASSWORD: demo
+          POSTGRES_DB: demo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U demo"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://demo:demo@localhost:5432/demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pytest -v
+
+  build:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t devops-demo-app:ci .
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: devops-demo-app:ci
+          severity: CRITICAL
+          exit-code: "0"
+```
+
+Publicar y observar:
+
+```bash
+git add . && git commit -m "CI: tests con Postgres y build con Trivy" && git push
+gh run watch
+```
+
+## 8. Día 4: clúster k3d local
+
+```bash
+k3d cluster create demo --agents 1 -p "8080:80@loadbalancer"
+kubectl get nodes
+docker build -t devops-demo-app:local .
+k3d image import devops-demo-app:local -c demo
+```
+
+Al terminar el día:
+
+```bash
+k3d cluster delete demo
+```
+
+## 9. Progreso y siguientes pasos
+
+Estado al día 10 (12 de diciembre de 2026): días 1 a 10 completados. Laboratorio destruido, costo en cero.
+
+| Día | Tema |
+|---|---|
+| 1 | Herramientas y repositorio de registro |
+| 2 | Aplicación de prueba con Docker Compose |
+| 3 | Tests con pytest y CI en GitHub Actions |
+| 4 | Kubernetes con k3d |
+| 5 | initContainer, Secret y Kustomize |
+| 6 | Repositorio de infraestructura, GHCR y CI endurecido |
+| 7 | Argo CD y GitOps |
+| 8 | El CI actualiza el digest de la imagen en infraestructura |
+| 9 | Argo CD fijado, Prometheus, Grafana y SLOs |
+| 10 | Loki 7.7.0 y Alloy 1.16.1, logs en Grafana |
+
+Los diarios están en devops-journey/logs/ y el seguimiento en el tablero https://github.com/users/ehcm7010/projects/1.
+
+Siguientes pasos:
+
+1. Día 11: probar el laboratorio desde cero (lab-down, lab-up, lab-observability).
+2. Dashboard de logs y alertas con Loki.
+3. Terraform contra LocalStack y, al final, AWS real en sesiones cortas.
+4. Actualizar FastAPI.
