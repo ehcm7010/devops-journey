@@ -824,3 +824,32 @@ Lecciones:
 
 Estado: laboratorio destruido, repos al día, costo en cero.
 Siguiente: probar todo desde cero (lab-down, lab-up, lab-observability), dashboard y alertas con Loki, Terraform con LocalStack y actualizar FastAPI.
+
+## Día 11 - Prueba desde cero, dashboard y alertas
+
+Versiones sin cambios: Argo CD v3.6.3, kube-prometheus-stack 96.2.1, Loki 7.7.0, Alloy 1.16.1.
+
+Prueba desde cero: con el laboratorio destruido, lab-up.sh tardó 2m50s y lab-observability.sh 3m47s. Todo quedó funcionando sin pasos manuales.
+
+Archivos nuevos en devops-demo-infra:
+- observability/dashboards/app-overview.json: dashboard de 5 paneles (disponibilidad, p95, tasa de errores, peticiones y logs).
+- observability/app-dashboard.yaml: ConfigMap con la etiqueta grafana_dashboard=1; Grafana lo carga solo. Se aplica con kubectl apply --server-side por su tamaño.
+- observability/loki-datasource.yaml: se fijó uid: loki para que el dashboard encuentre el datasource.
+
+Prueba de alertas:
+- Se desactivó selfHeal en Argo CD y se escaló la base de datos a 0.
+- Se generó tráfico a /items durante 7 minutos.
+- AppErrorRateHigh pasó a pending (03:53) y a firing (03:58 a 04:05); la disponibilidad mínima fue 0,155.
+- Restauración: kubectl apply -f argocd/demo-app.yaml y kubectl -n dev rollout restart deployment/app.
+
+Lecciones:
+- La contraseña de Grafana se genera de nuevo en cada cluster; se lee del Secret local.
+- En Explore hay que elegir Loki antes de escribir LogQL; con Prometheus, el operador |= da error.
+- El filtro |= "404" también coincide con puertos como 40440; usar " 404 ".
+- Si la base de datos se recrea vacía, la app devuelve 500 porque init_db solo corre al arrancar. Pendiente: crear la tabla bajo demanda o reintentar.
+- Un cambio manual solo persiste si selfHeal está desactivado.
+- Comprobar siempre con k3d cluster list que el cluster se destruyó.
+- gh project necesita el permiso project y el dueño explícito (--owner ehcm7010).
+
+Estado: laboratorio destruido, tarjeta del día 11 en Done, costo en cero.
+Siguiente (día 12): Terraform con LocalStack, actualizar FastAPI (para usar instrumentator 8.x) y hacer la app resistente a una base de datos vacía.
