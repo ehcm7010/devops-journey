@@ -437,28 +437,36 @@ Al terminar el día:
 k3d cluster delete demo
 ```
 
+
 ## 9. Progreso y siguientes pasos
 
-Estado al día 10 (12 de diciembre de 2026): días 1 a 10 completados. Laboratorio destruido, costo en cero.
+Estado al día 11 (15 de diciembre de 2026): días 1 a 11 completados. Laboratorio destruido, costo en cero.
 
-| Día | Tema |
-|---|---|
-| 1 | Herramientas y repositorio de registro |
-| 2 | Aplicación de prueba con Docker Compose |
-| 3 | Tests con pytest y CI en GitHub Actions |
-| 4 | Kubernetes con k3d |
-| 5 | initContainer, Secret y Kustomize |
-| 6 | Repositorio de infraestructura, GHCR y CI endurecido |
-| 7 | Argo CD y GitOps |
-| 8 | El CI actualiza el digest de la imagen en infraestructura |
-| 9 | Argo CD fijado, Prometheus, Grafana y SLOs |
-| 10 | Loki 7.7.0 y Alloy 1.16.1, logs en Grafana |
+| Día | Tema                                                      |
+| --- | --------------------------------------------------------- |
+| 1   | Herramientas y repositorio de registro                    |
+| 2   | Aplicación de prueba con Docker Compose                   |
+| 3   | Tests con pytest y CI en GitHub Actions                   |
+| 4   | Kubernetes con k3d                                        |
+| 5   | initContainer, Secret y Kustomize                         |
+| 6   | Repositorio de infraestructura, GHCR y CI endurecido      |
+| 7   | Argo CD y GitOps                                          |
+| 8   | El CI actualiza el digest de la imagen en infraestructura |
+| 9   | Argo CD fijado, Prometheus, Grafana y SLOs                |
+| 10  | Loki 7.7.0 y Alloy 1.16.1, logs en Grafana                |
+| 11  | Prueba desde cero, dashboard y alertas                    |
 
-Los diarios están en devops-journey/logs/ y el seguimiento en el tablero https://github.com/users/ehcm7010/projects/1.
+Los diarios están en devops-journey/logs/ y el seguimiento en el tablero [https://github.com/users/ehcm7010/projects/1](https://github.com/users/ehcm7010/projects/1).
 
-Siguientes pasos:
+### Plan del día 12
 
-1. Día 11: probar el laboratorio desde cero (lab-down, lab-up, lab-observability).
-2. Dashboard de logs y alertas con Loki.
-3. Terraform contra LocalStack y, al final, AWS real en sesiones cortas.
-4. Actualizar FastAPI.
+1. App resistente a una base de datos vacía (devops-demo-app): crear la tabla items bajo demanda o reintentar, con test. Fallo visto el día 11: init_db solo corre al arrancar.
+2. Actualizar FastAPI y pasar prometheus-fastapi-instrumentator de 7.1.0 a 8.x (8.1.1 choca con fastapi 0.115.0). Fijar versiones, pasar tests y CI, comprobar /metrics.
+3. Terraform con LocalStack: instalar ambos con versiones fijadas, crear un recurso local (por ejemplo un bucket S3 simulado), aplicar y destruir. Este paso no necesita el cluster.
+
+Variante ligera: solo los pasos 1 y 2, y Terraform el día 13.
+
+### Más adelante
+
+- Alertas basadas en logs con el ruler de Loki.
+- Terraform contra AWS real en sesiones cortas, con destroy el mismo día.
