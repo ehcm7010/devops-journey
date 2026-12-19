@@ -1,0 +1,237 @@
+# Guía de scripts y código del laboratorio
+
+Ruta sugerida en el repo: `devops-journey/docs/Guia-Scripts.md`.
+Cómo leerla: cada sección muestra el archivo, explica qué hace línea por línea y termina con un concepto de Python o Bash para practicar. Los archivos están en los repos `devops-demo-infra` (scripts, Terraform) y `devops-demo-app` (Python, tests, CI).
+
+---
+
+## Parte 1. Scripts de Bash (devops-demo-infra/scripts/)
+
+### Conceptos comunes
+
+- `#!/usr/bin/env bash`: primera línea. Indica con qué programa se ejecuta el archivo.
+- `set -euo pipefail`: modo estricto. `-e` detiene el script al primer error; `-u` falla si usas una variable no definida; `-o pipefail` hace que una tubería (`a | b`) falle si cualquier parte falla. Sin esto, un script puede seguir ejecutando pasos después de un error y dejar el laboratorio a medias.
+- `"$(dirname "$0")"`: carpeta donde vive el script. Permite ejecutarlo desde cualquier directorio y encontrar archivos con rutas relativas.
+- `"${VARIABLE}"`: uso de una variable entre comillas dobles, para evitar problemas con espacios.
+
+### lab-up.sh: crea el laboratorio
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+ARGOCD_VERSION="v3.6.3"
+k3d cluster create demo --agents 1 -p "8080:80@loadbalancer"
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
+kubectl -n argocd rollout status deployment/argocd-server --timeout=180s
+kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=180s
+kubectl apply -f "$(dirname "$0")/../argocd/demo-app.yaml"
+echo "Esperando a que Argo CD despliegue la app..."
+until kubectl -n dev rollout status deployment/app --timeout=10s 2>/dev/null; do sleep 5; done
+kubectl -n dev get pods
+```
+
+Paso a paso:
+
+1. `ARGOCD_VERSION="v3.6.3"`: variable con la versión fijada. Cambiar la versión es editar una sola línea.
+2. `k3d cluster create demo --agents 1 -p "8080:80@loadbalancer"`: crea un clúster Kubernetes dentro de Docker llamado `demo`, con un nodo servidor y un agente. `-p` publica el puerto 80 del balanceador interno en el 8080 de tu máquina.
+3. `kubectl create namespace argocd`: crea el espacio de nombres donde vivirá Argo CD.
+4. `kubectl apply ... -f URL`: descarga el manifiesto oficial de Argo CD en esa versión y lo aplica. `--server-side` deja que el servidor combine los cambios (necesario por el tamaño de los CRD) y `--force-conflicts` resuelve conflictos de propiedad de campos.
+5. Dos `rollout status`: esperan hasta 180 segundos a que los Deployments `argocd-server` y `argocd-repo-server` estén listos. Si no lo están, el script falla por `set -e`.
+6. `kubectl apply -f .../argocd/demo-app.yaml`: registra la Application que le dice a Argo CD qué repo vigilar. A partir de aquí Argo CD despliega la app solo (GitOps).
+7. `until ... do sleep 5; done`: bucle que repite el comando hasta que tenga éxito. Aquí espera a que exista y esté listo el Deployment `app` en el namespace `dev`. `2>/dev/null` oculta los errores mientras todavía no existe.
+8. `kubectl -n dev get pods`: muestra el resultado final.
+
+Idea para recordar: un script de infraestructura es una lista ordenada de comandos, con esperas explícitas entre pasos que dependen unos de otros.
+
+### lab-down.sh: destruye el laboratorio
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+k3d cluster delete demo
+k3d cluster list
+```
+
+1. Borra el clúster `demo` y con él todo lo que contenía.
+2. Lista los clústeres restantes para confirmar que no queda ninguno. Es lo que mantiene el costo en cero.
+
+### lab-observability.sh: instala la observabilidad
+
+```bash
+cd "$(dirname "$0")/.."
+PROM_CHART_VERSION="96.2.1"
+LOKI_CHART_VERSION="7.7.0"
+ALLOY_CHART_VERSION="1.16.1"
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo add grafana https://grafana.github.io/helm-charts
+helm repo update
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --version "${PROM_CHART_VERSION}" -n monitoring --create-namespace \
+  -f observability/kube-prometheus-stack-values.yaml --wait --timeout 8m
+kubectl apply -f observability/app-servicemonitor.yaml
+kubectl apply -f observability/app-slo-rules.yaml
+helm upgrade --install loki grafana/loki ... --wait --timeout 5m
+helm upgrade --install alloy grafana/alloy ... --wait --timeout 5m
+kubectl apply -f observability/loki-datasource.yaml
+kubectl apply --server-side -f observability/app-dashboard.yaml
+kubectl -n monitoring get pods
+```
+
+1. `cd "$(dirname "$0")/.."`: se mueve a la raíz del repo, para que las rutas `observability/...` funcionen desde donde lo ejecutes.
+2. Tres variables fijan las versiones de los charts de Helm (Prometheus, Loki, Alloy).
+3. `helm repo add` y `helm repo update`: registran los repositorios de charts y refrescan el índice.
+4. `helm upgrade --install NOMBRE CHART`: instala si no existe y actualiza si ya existe. Por eso el script se puede repetir sin errores (idempotente).
+5. `--version`: fija la versión del chart. `-n monitoring --create-namespace`: instala en ese namespace y lo crea si falta. `-f archivo.yaml`: sobrescribe valores por defecto con los tuyos. `--wait --timeout 8m`: no termina hasta que los pods estén listos, con límite de tiempo.
+6. El orden importa: primero Prometheus (que trae los CRD ServiceMonitor y PrometheusRule), después los recursos que los usan (`app-servicemonitor`, `app-slo-rules`), luego Loki, Alloy, el datasource de Loki en Grafana y el dashboard.
+7. La barra invertida `\` al final de línea continúa el comando en la línea siguiente.
+
+---
+
+## Parte 2. Python: la aplicación (devops-demo-app/app/)
+
+Primero, ideas básicas de Python que verás en todos los archivos:
+
+- Sangría (4 espacios) define los bloques; no hay llaves.
+- `import modulo` y `from modulo import cosa`: traen código de otros archivos o librerías.
+- `def nombre(argumentos):` define una función. `return` devuelve un valor.
+- Diccionarios `{"clave": valor}` y listas `[1, 2, 3]` son las estructuras básicas.
+- Un decorador (línea con `@`) añade comportamiento a la función que tiene debajo.
+- `with ... as x:` abre un recurso y garantiza que se cierre al terminar el bloque.
+
+### models.py: forma de los datos
+
+```python
+from pydantic import BaseModel
+
+class ItemIn(BaseModel):
+    name: str
+
+class ItemOut(BaseModel):
+    id: int
+    name: str
+```
+
+Una clase es una plantilla. Pydantic usa estas clases para validar datos: `ItemIn` es lo que el cliente envía (solo `name`, texto) y `ItemOut` lo que la API devuelve (`id` entero y `name`). Si alguien envía `{"name": 5}` o no envía nada, FastAPI responde 422 automáticamente.
+
+### database.py: conexión a PostgreSQL
+
+```python
+import os
+import psycopg2
+from psycopg2 import errors
+
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://demo:demo@localhost:5432/demo")
+
+def get_conn():
+    return psycopg2.connect(DATABASE_URL)
+
+def init_db():
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""CREATE TABLE IF NOT EXISTS items (id SERIAL PRIMARY KEY, name TEXT NOT NULL);""")
+        conn.commit()
+
+def run_with_schema(operation):
+    try:
+        return operation()
+    except errors.UndefinedTable:
+        init_db()
+        return operation()
+```
+
+1. `os.getenv("DATABASE_URL", valor_por_defecto)`: lee una variable de entorno; si no existe usa el valor por defecto. Así el mismo código funciona en tu máquina, en Docker Compose y en Kubernetes sin cambiarlo (principio de configuración por entorno).
+2. `get_conn()`: abre una conexión a la base de datos.
+3. `init_db()`: crea la tabla `items` solo si no existe. Un cursor ejecuta sentencias SQL; `commit()` confirma el cambio.
+4. `run_with_schema(operation)`: recibe una función como argumento (en Python las funciones son valores). Intenta ejecutarla; si la tabla no existe (`UndefinedTable`), la crea y reintenta una vez. Es la resiliencia a base vacía del día 12. `try/except` captura errores concretos.
+
+### main.py: la API
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+app = FastAPI(title="DevOps Demo API", lifespan=lifespan)
+Instrumentator().instrument(app).expose(app)
+```
+
+1. `lifespan`: código que corre al arrancar (antes del `yield`) y al apagar (después). Aquí, crea la tabla al iniciar.
+2. `app = FastAPI(...)`: crea la aplicación.
+3. `Instrumentator().instrument(app).expose(app)`: mide automáticamente cada petición (contador, latencia) y publica los datos en `/metrics`, que Prometheus recoge.
+
+Endpoints:
+
+- `@app.get("/health")`: devuelve `{"status": "ok"}`. Lo usan las sondas de Kubernetes para saber si la app está viva.
+- `@app.get("/items", response_model=list[ItemOut])`: lista los registros. Define una función interna `query()` que ejecuta `SELECT`, y la pasa a `run_with_schema`. Después convierte cada fila (tupla) en un diccionario con una comprensión de lista: `[{"id": r[0], "name": r[1]} for r in rows]`.
+- `@app.post("/items", status_code=201)`: crea un registro. `item: ItemIn` hace que FastAPI valide el cuerpo JSON. `INSERT ... VALUES (%s)` con parámetros evita inyección SQL; nunca construyas SQL concatenando texto. `RETURNING id, name` devuelve la fila creada. 201 significa "creado".
+- `@app.get("/version")`: devuelve `{"version": "v2"}`. Se usó para probar un despliegue progresivo.
+
+---
+
+## Parte 3. Tests con pytest (devops-demo-app/tests/)
+
+Reglas de pytest: archivos `test_*.py`, funciones `test_*`, y `assert` para afirmar lo esperado. Si un `assert` falla, el test falla. `pytest.ini` indica la carpeta de tests y que el directorio actual está en el path de importación.
+
+- `test_health.py`: llama a `/health` con `TestClient` (un cliente falso que no necesita servidor real) y comprueba código 200 y el cuerpo.
+- `test_items.py`: crea un item y comprueba que aparece en la lista. `with TestClient(app) as client` ejecuta el `lifespan`, así que la tabla existe. `any(... for item in ...)` es verdadero si algún elemento cumple la condición.
+- `test_metrics.py`: pide `/health` y luego `/metrics`, y comprueba que aparece `http_requests_total`. Valida que la instrumentación funciona.
+- `test_version.py`: comprueba que `/version` devuelve `v2`.
+- `test_empty_db.py`: borra la tabla con `drop_items()` y usa `TestClient(app)` sin `with`, de modo que `init_db` no corre al arrancar. Así prueba que `run_with_schema` rescata la petición. Es un buen ejemplo de test que reproduce un fallo real.
+
+Para ejecutarlos (con la base levantada): `pytest -v`.
+
+---
+
+## Parte 4. Archivos de empaquetado y CI
+
+### requirements.txt
+
+Lista de dependencias con versión exacta (`==`). Fijar versiones hace las construcciones reproducibles.
+
+### Dockerfile (dos etapas)
+
+1. Etapa `builder`: parte de `python:3.12-slim`, copia `requirements.txt` primero (para aprovechar la caché de capas) e instala dependencias en `/install`.
+2. Etapa final: copia solo lo instalado y el código `app`. La imagen resultante es más pequeña y no incluye herramientas de construcción.
+3. `CMD [...]`: arranca `uvicorn` (servidor web) escuchando en `0.0.0.0:8000`, accesible desde fuera del contenedor.
+
+### docker-compose.yaml
+
+Define dos servicios: `db` (PostgreSQL 16 con usuario y base `demo`, y un healthcheck con `pg_isready`) y `app` (construida desde el Dockerfile). `depends_on` con `service_healthy` hace que la app arranque solo cuando la base está lista. En la red de Compose, la app llega a la base por el nombre `db`.
+
+### .github/workflows/ci.yaml (GitHub Actions)
+
+Tres trabajos encadenados con `needs`:
+
+1. `test`: levanta un PostgreSQL de servicio, instala dependencias y ejecuta `pytest -v`.
+2. `build`: construye la imagen, la escanea con Trivy (severidad crítica) y, solo en `push`, inicia sesión en GHCR y la publica. La salida `digest` identifica la imagen de forma inmutable.
+3. `update-infra`: clona el repo de infraestructura con un token, reemplaza con `sed` el digest en `kubernetes/overlays/dev/kustomization.yaml` y hace commit. Si no hay cambios, termina sin error (`git diff --cached --quiet`). Argo CD detecta el commit y despliega.
+
+Las acciones se fijan por hash de commit (con la versión en el comentario) para evitar que una etiqueta movida cambie el comportamiento.
+
+---
+
+## Parte 5. Terraform con LocalStack (devops-demo-infra/terraform/localstack/)
+
+No es Python ni Bash, sino HCL, pero se lee de forma similar:
+
+- `versions.tf`: exige Terraform exactamente 1.16.1 y el proveedor AWS 6.75.0.
+- `main.tf`: el bloque `provider "aws"` apunta a LocalStack (`http://localhost:4566`) con credenciales de prueba y omite validaciones que requerirían AWS real. Después declara un bucket S3 `devops-demo-local` con etiquetas y activa el versionado. `aws_s3_bucket.demo.id` es una referencia: Terraform deduce que el versionado depende del bucket y los crea en orden.
+- `outputs.tf`: muestra el nombre y el ARN del bucket al terminar.
+- Flujo: `terraform init`, `terraform plan`, `terraform apply`, `terraform destroy`.
+
+---
+
+## Parte 6. Ruta de práctica de Python
+
+Ejercicios cortos, uno por sesión, sobre el propio proyecto:
+
+1. Fundamentos: crear un archivo `practica/01_basicos.py` con variables, listas, diccionarios, un `for` y una función. Ejecutarlo con `python3 practica/01_basicos.py`.
+2. Leer variables de entorno: reescribir la lectura de `DATABASE_URL` con `os.getenv` y probar con y sin la variable definida.
+3. Primer script útil: un `lab-status.py` que llame a `/health` de la app con la librería `httpx` y muestre OK o error. Sirve para entender funciones, `try/except` y códigos de salida (`sys.exit(1)`).
+4. Un test nuevo: añadir `tests/test_items_validation.py` que envíe `{}` a `POST /items` y compruebe el código 422.
+5. Un endpoint nuevo: `GET /items/{id}` con 404 si no existe (`HTTPException`), más su test.
+6. Automatización DevOps: un script que consulte la API de Prometheus y avise si la tasa de errores supera un umbral; útil para el día 13.
+
+Regla de estudio: primero leer, luego modificar una línea y ver qué cambia, y por último escribir desde cero.
