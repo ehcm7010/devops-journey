@@ -13,3 +13,5 @@
 | 9 | Argo CD fijado, Prometheus, Grafana y SLOs | [dia 9](2026-12-11-dia9.md) |
 | 10 | Loki y Alloy: logs en Grafana | [dia 10](2026-12-12-dia10.md) |
 | 11 | Dashboard versionado y alerta de SLO probada | [dia 11](2026-12-15-dia11.md) |
+| 12 | App resistente a base vacía, FastAPI 0.168.3 y Terraform con LocalStack | [dia 12](2026-12-19-dia12.md) |
+Siguiente: día 13, alertas basadas en logs con el ruler de Loki o Terraform contra AWS real en sesiones cortas (ver PLAN.md).

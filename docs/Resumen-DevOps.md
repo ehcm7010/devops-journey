@@ -853,3 +853,26 @@ Lecciones:
 
 Estado: laboratorio destruido, tarjeta del día 11 en Done, costo en cero.
 Siguiente (día 12): Terraform con LocalStack, actualizar FastAPI (para usar instrumentator 8.x) y hacer la app resistente a una base de datos vacía.
+
+
+## Día 12 - App resistente, FastAPI 0.168.3 y Terraform con LocalStack
+
+Versiones: fastapi 0.168.3, prometheus-fastapi-instrumentator 8.1.1, starlette 1.11.1, pydantic 2.14.4, prometheus-client 0.26.0, Terraform 1.16.1, proveedor aws 6.75.0, LocalStack 4.14.0. Trabajo en Visual Studio Code con su terminal integrada (bash).
+
+App resistente a base vacía (devops-demo-app): app/database.py define run_with_schema(operation), que ante UndefinedTable ejecuta init_db() y reintenta una vez. GET y POST /items la usan. tests/test_empty_db.py borra la tabla y llama sin lifespan.
+
+Terraform con LocalStack (devops-demo-infra/terraform/localstack):
+
+    docker run -d --name localstack -p 127.0.0.1:4566:4566 -e SERVICES=s3 localstack/localstack:4.14.0
+    cd terraform/localstack
+    terraform init && terraform validate
+    terraform plan -out=tfplan
+    terraform apply tfplan
+    curl -s localhost:4566/devops-demo-local?versioning
+    terraform destroy -auto-approve
+    docker rm -f localstack
+
+Notas: las imágenes de LocalStack posteriores a 4.14.0 exigen cuenta y auth token. El .gitignore de devops-demo-infra excluye .terraform/, el estado y tfplan.
+
+Estado: laboratorio destruido, tarjeta del día 12 en Done, costo en cero.
+
