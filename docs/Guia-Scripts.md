@@ -235,3 +235,33 @@ Ejercicios cortos, uno por sesión, sobre el propio proyecto:
 6. Automatización DevOps: un script que consulte la API de Prometheus y avise si la tasa de errores supera un umbral; útil para el día 13.
 
 Regla de estudio: primero leer, luego modificar una línea y ver qué cambia, y por último escribir desde cero.
+
+---
+
+## Parte 7. Scripts de práctica (devops-journey/practica/)
+
+Entorno: Python 3.12.3 y un entorno virtual en practica/.venv. Se activa con `source practica/.venv/bin/activate` y las librerías salen de practica/requirements.txt (httpx==0.27.2).
+
+### 01_basicos.py
+
+Define variables (texto, entero, booleano), un diccionario de servicios con sus puertos, una lista de herramientas y una función `describir`. Recorre el diccionario con `.items()` y filtra la lista con `if`. Concepto clave: la sangría define los bloques. `"l" in herramienta` pregunta si contiene la letra; `startswith("k")` pregunta si empieza con ella.
+
+### 02_entorno.py
+
+Lee la variable de entorno `LAB_NOMBRE` con `os.getenv` (valor por defecto `demo`), escribe un archivo con `open(..., "w")`, lo lee de vuelta y comprueba el número de líneas. Termina con `sys.exit(0)` o `sys.exit(1)`. Concepto clave: el código de salida es lo que usan el shell y el CI para saber si un paso falló. Se ve con `echo $?`.
+
+### 03_errores.py
+
+Convierte textos a puertos válidos (1 a 49151). `int()` lanza `ValueError` con textos como "abc", y la función lanza el suyo con `raise` si el puerto está fuera de rango. El bucle usa `try/except ValueError` para seguir con la siguiente entrada y contar los errores. Concepto clave: capturar un error concreto y seguir. Probar los límites exactos (0, 49151) detecta fallos de comparación.
+
+### 04_http.py
+
+Con `httpx.get(url, timeout=3.0)` comprueba una lista de URLs. `httpx.RequestError` cubre fallos de red (el servicio no responde); un código distinto de 200 es un fallo HTTP. Muestra el tiempo de respuesta y un resumen, y sale con 1 si hubo algún fallo. Concepto clave: distinguir ConnectError de 404, y fijar siempre un tiempo de espera. Se probó con `python3 -m http.server 8000` como servidor local.
+
+### 05_json.py
+
+Convierte con `json.loads` una respuesta con el formato de Prometheus (`data.result[].metric` y `value`) en diccionarios y listas. Suma las peticiones, calcula la tasa de errores 5xx y la compara con `UMBRAL`. Prometheus entrega los valores como texto, por eso se usa `float()`. Concepto clave: recorrer estructuras anidadas y convertir tipos. Es la base del script de alertas que consultará Prometheus real con httpx.
+
+### Estado de la ruta
+
+Completados: pasos 1 a 5. Pendientes: paso 6 (tests con pytest para scripts propios) y paso 7 (endpoint `GET /items/{id}` con 404 y su test en devops-demo-app).

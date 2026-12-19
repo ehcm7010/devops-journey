@@ -876,3 +876,18 @@ Notas: las imágenes de LocalStack posteriores a 4.14.0 exigen cuenta y auth tok
 
 Estado: laboratorio destruido, tarjeta del día 12 en Done, costo en cero.
 
+## Extra - Práctica de Python (pasos 1 a 5)
+
+Versiones: Python 3.12.3 (sistema), httpx 0.27.2. Sin laboratorio, costo en cero. Trabajo en Visual Studio Code con su terminal integrada (bash). Detalle de cada script en docs/Guia-Scripts.md.
+
+Ejercicios en devops-journey/practica/: 01_basicos.py (variables, listas, diccionarios, funciones, for e if), 02_entorno.py (os.getenv, archivos, sys.exit), 03_errores.py (try/except y raise), 04_http.py (httpx y códigos HTTP) y 05_json.py (json.loads y umbral de tasa de errores con formato de Prometheus).
+
+Entorno virtual:
+
+    python3 -m venv practica/.venv
+    source practica/.venv/bin/activate
+    pip install -r practica/requirements.txt
+
+Notas: .venv/ y practica/estado.txt están en .gitignore. Un código de salida distinto de 0 indica fallo al shell y al CI. Un error de red (ConnectError) es distinto de un error HTTP (404). Con {valor:.0%} un 0,5 % se muestra como 0%: usar {valor:.1%}.
+
+Pendiente: paso 6 (pytest para scripts propios) y paso 7 (endpoint GET /items/{id}).
