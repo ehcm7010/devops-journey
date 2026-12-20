@@ -1,4 +1,4 @@
-# DevOps Journey: resumen de los días 1 a 9 (11 dic 2026)
+# DevOps Journey: resumen de los días 1 a 13
 
 Estado: Días 1 a 9 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
 
@@ -891,3 +891,36 @@ Entorno virtual:
 Notas: .venv/ y practica/estado.txt están en .gitignore. Un código de salida distinto de 0 indica fallo al shell y al CI. Un error de red (ConnectError) es distinto de un error HTTP (404). Con {valor:.0%} un 0,5 % se muestra como 0%: usar {valor:.1%}.
 
 Pendiente: paso 6 (pytest para scripts propios) y paso 7 (endpoint GET /items/{id}).
+
+## Día 13 - AWS real: cuenta, IAM limitado y Terraform
+
+Versiones: Terraform 1.16.1, proveedor aws 6.75.0, AWS CLI 2.44.5. Trabajo en Visual Studio Code con su terminal integrada (bash). Costo cero: plan Free de AWS y destrucción el mismo día.
+
+Cuenta y seguridad: cuenta de AWS con plan Free, MFA en el usuario raíz y alerta de presupuesto de gasto cero. Usuario IAM terraform-lab sin acceso a la consola, con la política terraform-lab-s3 (s3:* solo sobre buckets con el prefijo devops-journey-eduardo-). El usuario raíz no se usa para trabajar.
+
+AWS CLI con versión fija y perfil terraform-lab, sin mostrar la clave:
+
+    cd /tmp && curl -fsSLO https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.44.5.zip
+    unzip -q awscli-exe-linux-x86_64-2.44.5.zip
+    ./aws/install -i ~/.local/aws-cli -b ~/.local/bin
+    IFS=, read -r ID SECRET < <(tail -n 1 RUTA/clave.csv | tr -d '\r')
+    aws configure set aws_access_key_id "$ID" --profile terraform-lab
+    aws configure set aws_secret_access_key "$SECRET" --profile terraform-lab
+    unset ID SECRET
+    aws configure set region us-east-1 --profile terraform-lab
+    shred -u RUTA/clave.csv
+
+Terraform contra AWS real (devops-demo-infra/terraform/aws, commit 8cea9f7): bucket S3 con versionado y bloqueo de acceso público.
+
+    cd ~/devops/devops-demo-infra/terraform/aws
+    terraform init && terraform validate
+    terraform plan -out=tfplan
+    terraform apply tfplan
+    aws s3api get-bucket-versioning --bucket devops-journey-eduardo-lab01 --profile terraform-lab
+    terraform destroy -auto-approve
+    aws s3api head-bucket --bucket devops-journey-eduardo-lab01 --profile terraform-lab   # debe dar 404
+
+Notas: el proveedor usa profile = "terraform-lab", sin credenciales en el código. aws s3 ls da AccessDenied por diseño de la política. Un MFA de usuario IAM no protege una clave sin consola. Al terminar, la clave de acceso se desactiva en IAM.
+
+Estado: sin recursos en AWS, clave desactivada, costo en cero.
+Siguiente (día 14): alertas basadas en logs con el ruler de Loki; pasos 6 y 7 de la práctica de Python.

@@ -265,3 +265,42 @@ Convierte con `json.loads` una respuesta con el formato de Prometheus (`data.res
 ### Estado de la ruta
 
 Completados: pasos 1 a 5. Pendientes: paso 6 (tests con pytest para scripts propios) y paso 7 (endpoint `GET /items/{id}` con 404 y su test en devops-demo-app).
+
+---
+
+## Parte 8. Terraform contra AWS real (devops-demo-infra/terraform/aws/)
+
+Es el mismo bucket del ejercicio con LocalStack, pero en AWS real. Cambia el proveedor y se añade un bloqueo de acceso público.
+
+### versions.tf y .terraform.lock.hcl
+
+Copiados de terraform/localstack. Fijan Terraform en exactamente 1.16.1 y el proveedor aws en exactamente 6.75.0. El archivo de bloqueo guarda los hashes del proveedor y garantiza que se descargue el mismo binario siempre.
+
+### main.tf
+
+- `provider "aws"`: región us-east-1 y `profile = "terraform-lab"`. El perfil se resuelve en ~/.aws/credentials, así que el código no contiene claves. `default_tags` etiqueta todo lo que se cree.
+- `aws_s3_bucket.demo`: el bucket. Su nombre es global en AWS y empieza por el prefijo que permite la política. `force_destroy = true` permite destruirlo aunque tenga objetos o versiones.
+- `aws_s3_bucket_versioning.demo`: activa el versionado. Usa `aws_s3_bucket.demo.id`: esa referencia le dice a Terraform que depende del bucket y fija el orden de creación.
+- `aws_s3_bucket_public_access_block.demo`: bloquea cualquier acceso público. Es gratuito y es una buena práctica de seguridad.
+
+### outputs.tf
+
+Muestra el nombre, el ARN y la región del bucket al terminar el apply.
+
+### Flujo de trabajo
+
+1. `terraform init` y `terraform validate`: descarga el proveedor y comprueba la sintaxis, sin tocar AWS.
+2. `terraform plan -out=tfplan`: calcula lo que se crearía y lo guarda. No crea nada.
+3. `terraform apply tfplan`: ejecuta exactamente el plan revisado.
+4. Comprobación con la CLI: `aws s3api get-bucket-versioning` y `get-public-access-block`.
+5. `terraform destroy -auto-approve` y `aws s3api head-bucket`: debe dar 404.
+
+### Seguridad
+
+- El usuario IAM terraform-lab solo puede usar S3 sobre buckets con el prefijo devops-journey-eduardo-.
+- La clave está en ~/.aws/credentials con permisos 600 y se desactiva al terminar el día.
+- Si falta un permiso, Terraform falla con AccessDenied: no es un error del código, sino de la política.
+
+### Concepto de Python que aparece aquí
+
+El script que configuró el perfil usó `IFS=, read -r ID SECRET < <(...)`, que en Bash separa una línea por comas y guarda cada parte en una variable. Es el equivalente a `linea.split(",")` en Python, que veremos al leer archivos CSV.
