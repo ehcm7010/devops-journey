@@ -304,3 +304,36 @@ Muestra el nombre, el ARN y la región del bucket al terminar el apply.
 ### Concepto de Python que aparece aquí
 
 El script que configuró el perfil usó `IFS=, read -r ID SECRET < <(...)`, que en Bash separa una línea por comas y guarda cada parte en una variable. Es el equivalente a `linea.split(",")` en Python, que veremos al leer archivos CSV.
+
+---
+
+## Parte 9. Tests y endpoint nuevo (pasos 6 y 7)
+
+### practica/puertos.py
+
+Contiene `leer_puerto(texto)`, que convierte texto a puerto o lanza `ValueError`, y `leer_puertos(entradas)`, que devuelve dos listas: los válidos y los mensajes de error. Los límites son constantes con nombre. Se sacó a un archivo propio porque un script con bucles al nivel superior no se puede importar sin ejecutarlo. Concepto clave: una función que devuelve datos, en lugar de imprimir, es fácil de probar.
+
+### practica/test_puertos.py
+
+- `assert`: afirma que algo es cierto; si no, el test falla.
+- `pytest.raises(ValueError, match="...")`: exige que se lance ese error, con ese texto.
+- `@pytest.mark.parametrize`: repite un test con varios datos; cada fila cuenta como un test.
+- Se prueban los bordes exactos (1 y 49151) y el valor siguiente al límite.
+- Ejercicio: cambiar `>` por `>=` en la función hace fallar `test_limites_validos`. Un test solo sirve si falla cuando el código está mal.
+- Se ejecuta con `pytest practica -v`. En un fallo, las líneas con `E` indican el motivo y los valores.
+
+### app/main.py: GET /items/{item_id}
+
+- La parte `{item_id}` de la ruta llega a la función como parámetro; `item_id: int` hace que FastAPI valide el tipo y responda 422 si no es un entero.
+- `WHERE id = %s` con `(item_id,)` es una consulta parametrizada: evita inyección SQL.
+- `fetchone()` devuelve una fila o `None`. Si es `None`, `raise HTTPException(status_code=404, detail="Item no encontrado")`.
+- `run_with_schema` reutiliza la resiliencia a base vacía.
+
+### tests/test_item_by_id.py
+
+Tres tests: item existente (crea con POST y lo pide con su id), item inexistente (404 con el mensaje exacto) y id no numérico (422). Se escribió primero y falló los tres; después se añadió el código. Comprobar el mensaje y no solo el código evita que el test pase por la razón equivocada.
+
+### Estado de la ruta
+
+Completados: pasos 1 a 7. Pendientes como práctica: limitar el id con `Path(ge=1, le=2147483647)`, y probar `httpx2` en los tests.
+

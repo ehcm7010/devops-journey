@@ -924,3 +924,25 @@ Notas: el proveedor usa profile = "terraform-lab", sin credenciales en el códig
 
 Estado: sin recursos en AWS, clave desactivada, costo en cero.
 Siguiente (día 14): alertas basadas en logs con el ruler de Loki; pasos 6 y 7 de la práctica de Python.
+
+## Extra - Práctica de Python (pasos 6 y 7)
+
+Versiones: Python 3.12.3, pytest 8.3.3, httpx 0.27.2, FastAPI 0.168.3 (sin cambios). Costo cero: PostgreSQL local con Docker Compose, apagado al terminar. Detalle en docs/Guia-Scripts.md.
+
+Paso 6 (devops-journey, commit 0de63d9): practica/puertos.py (leer_puerto y leer_puertos) y practica/test_puertos.py con 8 tests. pytest==8.3.3 en practica/requirements.txt.
+
+    source practica/.venv/bin/activate
+    which python          # debe terminar en practica/.venv/bin/python
+    pip install -r practica/requirements.txt
+    pytest practica -v
+
+Paso 7 (devops-demo-app, commit f6d147a): GET /items/{id} con 404 ("Item no encontrado") y 422 para ids no numéricos. Test escrito primero en tests/test_item_by_id.py; 9 tests en verde y CI en verde.
+
+    cd ~/devops/devops-demo-app && source .venv/bin/activate
+    docker compose up -d db
+    pytest -v
+    docker compose down
+
+Notas: comprobar el entorno virtual con which python. Comprobar también el mensaje del 404, porque FastAPI ya devuelve "Not Found" si la ruta no existe. Tras un push en devops-demo-app, hacer git pull --rebase en devops-demo-infra por el commit del bot.
+
+Pendiente: limitar el id con Path(ge=1, le=2147483647) para que un id enorme no dé 500; probar httpx2 en los tests.
