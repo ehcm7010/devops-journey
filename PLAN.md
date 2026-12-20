@@ -440,33 +440,65 @@ k3d cluster delete demo
 
 ## 9. Progreso y siguientes pasos
 
-Estado al día 11 (15 de diciembre de 2026): días 1 a 11 completados. Laboratorio destruido, costo en cero.
+Estado al día 13 (20 de diciembre de 2026): días 1 a 13 completados, más una práctica de Python (pasos 1 a 7). Sin recursos en AWS, laboratorio destruido, costo en cero.
 
-| Día | Tema                                                      |
-| --- | --------------------------------------------------------- |
-| 1   | Herramientas y repositorio de registro                    |
-| 2   | Aplicación de prueba con Docker Compose                   |
-| 3   | Tests con pytest y CI en GitHub Actions                   |
-| 4   | Kubernetes con k3d                                        |
-| 5   | initContainer, Secret y Kustomize                         |
-| 6   | Repositorio de infraestructura, GHCR y CI endurecido      |
-| 7   | Argo CD y GitOps                                          |
-| 8   | El CI actualiza el digest de la imagen en infraestructura |
-| 9   | Argo CD fijado, Prometheus, Grafana y SLOs                |
-| 10  | Loki 7.7.0 y Alloy 1.16.1, logs en Grafana                |
-| 11  | Prueba desde cero, dashboard y alertas                    |
+| Día | Tema                                                       |
+| --- | ---------------------------------------------------------- |
+| 1   | Herramientas y repositorio de registro                     |
+| 2   | Aplicación de prueba con Docker Compose                    |
+| 3   | Tests con pytest y CI en GitHub Actions                    |
+| 4   | Kubernetes con k3d                                         |
+| 5   | initContainer, Secret y Kustomize                          |
+| 6   | Repositorio de infraestructura, GHCR y CI endurecido       |
+| 7   | Argo CD y GitOps                                           |
+| 8   | El CI actualiza el digest de la imagen en infraestructura  |
+| 9   | Argo CD fijado, Prometheus, Grafana y SLOs                 |
+| 10  | Loki 7.7.0 y Alloy 1.16.1, logs en Grafana                 |
+| 11  | Prueba desde cero, dashboard y alertas                     |
+| 12  | App resistente, FastAPI 0.168.3 y Terraform con LocalStack |
+| 13  | Cuenta de AWS, IAM limitado y Terraform contra AWS real    |
+| Extra | Práctica de Python, pasos 1 a 7 (practica/ y GET /items/{id}) |
 
-Los diarios están en devops-journey/logs/ y el seguimiento en el tablero [https://github.com/users/ehcm7010/projects/1](https://github.com/users/ehcm7010/projects/1).
+Los diarios están en devops-journey/logs/ y el seguimiento en el tablero [https://github.com/users/ehcm7010/projects/1](https://github.com/users/ehcm7010/projects/1). La explicación de cada script está en docs/Guia-Scripts.md.
 
-### Plan del día 12
+### Entorno de trabajo desde el día 12
 
-1. App resistente a una base de datos vacía (devops-demo-app): crear la tabla items bajo demanda o reintentar, con test. Fallo visto el día 11: init_db solo corre al arrancar.
-2. Actualizar FastAPI y pasar prometheus-fastapi-instrumentator de 7.1.0 a 8.x (8.1.1 choca con fastapi 0.115.0). Fijar versiones, pasar tests y CI, comprobar /metrics.
-3. Terraform con LocalStack: instalar ambos con versiones fijadas, crear un recurso local (por ejemplo un bucket S3 simulado), aplicar y destruir. Este paso no necesita el cluster.
+Desde el día 12 se trabaja en Visual Studio Code (Linux Mint) en lugar de solo la terminal bash:
 
-Variante ligera: solo los pasos 1 y 2, y Terraform el día 13.
+- Los comandos se ejecutan igual, en la terminal integrada de VS Code (Ctrl+`), que sigue siendo bash. Las reglas no cambian: pwd antes de git, git status --short antes de git add, un bloque a la vez y versiones fijadas.
+- Los archivos se crean o editan en el editor (se abren con code ruta/archivo) en lugar de heredocs con cat. El contenido de cada archivo se entrega en un bloque aparte, indicando la ruta.
+- El control de versiones puede usar el panel Source Control para revisar diffs; el commit lleva siempre el trailer Co-authored-by: Perplexity <noreply@perplexity.ai>.
+- Extensiones recomendadas con versión anotada en el diario: HashiCorp Terraform, Docker, YAML y GitHub Actions.
+- Los documentos anteriores al día 12 describen el flujo solo con bash; los comandos siguen siendo válidos dentro de la terminal integrada.
+- Antes de ejecutar Python, comprobar el entorno virtual con which python.
+
+### Plan del día 12 (completado el 19 de diciembre de 2026)
+
+1. App resistente a una base de datos vacía (devops-demo-app): run_with_schema crea la tabla items bajo demanda, con test.
+2. FastAPI 0.168.3 con prometheus-fastapi-instrumentator 8.1.1, versiones fijadas, tests y CI en verde.
+3. Terraform 1.16.1 con LocalStack 4.14.0 (última versión sin token): bucket S3 simulado, apply y destroy.
+
+### Plan del día 13 (completado el 20 de diciembre de 2026)
+
+1. Cuenta de AWS con plan Free, MFA en el usuario raíz y alerta de presupuesto de gasto cero.
+2. Usuario IAM terraform-lab sin consola, con política limitada a buckets con prefijo devops-journey-eduardo-.
+3. AWS CLI 2.44.5 con versión fija y perfil configurado sin mostrar la clave.
+4. Terraform contra AWS real (devops-demo-infra/terraform/aws): bucket S3 con versionado y bloqueo de acceso público; plan, apply, comprobación con la CLI y destroy el mismo día. Clave desactivada al terminar.
+
+### Práctica de Python (completada el 20 de diciembre de 2026)
+
+Pasos 1 a 7: fundamentos, entorno y archivos, errores, httpx, JSON, tests con pytest y el endpoint GET /items/{id} con 404. Archivos en devops-journey/practica/ y en devops-demo-app.
+
+### Plan del día 14
+
+1. Encender el laboratorio con lab-up.sh y lab-observability.sh.
+2. Alertas basadas en logs con el ruler de Loki: habilitar el ruler, escribir una regla sobre los logs de la app y enviarla a Alertmanager.
+3. Probar que la alerta se dispara y se resuelve; guardar la regla en Git.
+4. Cerrar con diario, resumen, guía de scripts y tarjeta; destruir el laboratorio con lab-down.sh.
 
 ### Más adelante
 
-- Alertas basadas en logs con el ruler de Loki.
-- Terraform contra AWS real en sesiones cortas, con destroy el mismo día.
+- Pendientes menores: limitar el id de GET /items/{id} con Path(ge=1, le=2147483647); probar httpx2 en los tests; actualizar Terraform a la 1.17.3 en un día dedicado.
+- Terraform contra AWS real con más recursos (por ejemplo una VPC) en sesiones cortas, con destroy el mismo día y aviso previo si hay costo.
+- Afinar la política IAM de terraform-lab a las acciones mínimas de S3.
+
