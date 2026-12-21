@@ -17,5 +17,6 @@
 | Extra | Práctica de Python, pasos 1 a 5 | [practica python](2026-12-19-practica-python.md) |
 | 13 | Cuenta de AWS, usuario IAM limitado y Terraform contra AWS real | [dia 13](2026-12-20-dia13.md) |
 | Extra | Práctica de Python, pasos 6 y 7 | [practica python 6 y 7](2026-12-20-practica-python-6-7.md) |
+| 14 | Tres ambientes: dev, staging y prod con promoción por digest | [dia 14](2026-12-21-dia14.md) |
 
-Siguiente: día 14, alertas basadas en logs con el ruler de Loki (ver PLAN.md).
+Siguiente: promoción con Pull Request y aprobación de prod, Sealed Secrets y Helm (ver PLAN.md). El ruler de Loki sigue pospuesto.

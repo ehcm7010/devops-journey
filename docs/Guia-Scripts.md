@@ -335,5 +335,85 @@ Tres tests: item existente (crea con POST y lo pide con su id), item inexistente
 
 ### Estado de la ruta
 
-Completados: pasos 1 a 7. Pendientes como práctica: limitar el id con `Path(ge=1, le=2147483647)`, y probar `httpx2` en los tests.
+Completados: pasos 1 a 7. El límite del id con `Path(ge=1, le=2147483647)` quedó hecho el día 14 (ver Parte 10). Pendiente como práctica: probar `httpx2` en los tests.
 
+---
+
+## Parte 10. Tres ambientes y promoción (día 14)
+
+### lab-up.sh: qué cambió
+
+Ya no aplica `argocd/demo-app.yaml`, sino la carpeta `argocd/` completa, que ahora contiene el ApplicationSet. Después espera al controlador del ApplicationSet y recorre los tres namespaces (dev, staging y prod) esperando que cada Deployment `app` esté listo. El resto del script se explicó en la Parte 1.
+
+### argocd/applicationset.yaml
+
+Un ApplicationSet es una plantilla que genera una Application por cada elemento de una lista.
+
+- `generators: list` con tres elementos (`env: dev`, `env: staging`, `env: prod`).
+- `goTemplate: true`: permite escribir `{{.env}}` en la plantilla, que se sustituye por cada elemento.
+- En la plantilla: nombre `demo-app-{{.env}}`, ruta `kubernetes/overlays/{{.env}}` y namespace `{{.env}}`.
+- `syncPolicy.automated` con `prune` y `selfHeal`: Argo CD aplica los cambios de Git y corrige los cambios manuales.
+
+Idea para recordar: agregar un ambiente nuevo es agregar un elemento a la lista, no copiar un archivo entero.
+
+### scripts/promote.sh
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ORIGEN="${1:?Uso: promote.sh <origen> <destino>}"
+DESTINO="${2:?Uso: promote.sh <origen> <destino>}"
+
+case "${ORIGEN}->${DESTINO}" in
+  "dev->staging"|"staging->prod") ;;
+  *) echo "Promoción no permitida: ${ORIGEN} -> ${DESTINO}" >&2; exit 1 ;;
+esac
+
+DIGEST="$(grep -oE 'sha256:[0-9a-f]{64}' "kubernetes/overlays/${ORIGEN}/kustomization.yaml" | head -n1)"
+[ -n "${DIGEST}" ] || { echo "No se encontró un digest en ${ORIGEN}" >&2; exit 1; }
+
+sed -i "s|digest: sha256:.*|digest: ${DIGEST}|" "kubernetes/overlays/${DESTINO}/kustomization.yaml"
+echo "Promovido ${DIGEST} de ${ORIGEN} a ${DESTINO}"
+```
+
+Paso a paso:
+
+1. `set -euo pipefail` y `cd "$(dirname "$0")/.."`: modo estricto y moverse a la raíz del repo (Parte 1).
+2. `ORIGEN="${1:?Uso: ...}"`: toma el primer argumento. El signo `:?` hace que, si falta, el script termine con ese mensaje de uso. Lo mismo con `DESTINO` y el segundo argumento.
+3. `case "${ORIGEN}->${DESTINO}" in ... esac`: une los dos argumentos en un texto y lo compara con patrones. Solo `dev->staging` y `staging->prod` pasan (`;;` cierra cada caso). Cualquier otra combinación cae en `*)`, escribe el error en la salida de errores (`>&2`) y sale con código 1. Los patrones van entre comillas porque `>` sin comillas es una redirección de bash.
+4. `grep -oE 'sha256:[0-9a-f]{64}' archivo`: `-o` muestra solo la parte que coincide y `-E` activa expresiones regulares extendidas. El patrón es `sha256:` seguido de exactamente 64 caracteres hexadecimales. `head -n1` se queda con la primera coincidencia.
+5. `[ -n "${DIGEST}" ] || { ...; exit 1; }`: `-n` pregunta si el texto no está vacío. Si está vacío, escribe el error y sale. Evita escribir un digest vacío en el destino.
+6. `sed -i "s|digest: sha256:.*|digest: ${DIGEST}|"`: reemplaza en el archivo del destino la línea del digest. Se usan comillas dobles para que bash sustituya `${DIGEST}`, y `|` como separador porque el digest no lo contiene.
+7. `echo`: informa qué se promovió.
+
+Pruebas hechas: sin argumentos (error de uso), `dev prod` (no permitido, código 1) y `dev staging` repetido (idempotente: no hay cambios en `git diff`).
+
+Idea para recordar: validar los argumentos al inicio y fallar con un mensaje claro es lo que hace seguro a un script que toca producción. Equivale en Python a validar con `if` y `sys.exit(1)`.
+
+### NetworkPolicies, LimitRange y ResourceQuota
+
+Son manifiestos YAML en `kubernetes/base/`, sin scripts.
+
+- `default-deny-ingress`: bloquea toda entrada a los pods del namespace.
+- Después se permite solo lo necesario: Traefik a la app (puerto 8000), la app a la base (5432) y monitoring a la app (8000).
+- `LimitRange`: valores por defecto de CPU y memoria para pods que no los declaran.
+- `ResourceQuota`: tope total del namespace (pods, CPU y memoria).
+
+### app/main.py: validación del id
+
+```python
+from typing import Annotated
+from fastapi import FastAPI, HTTPException, Path
+
+def get_item(item_id: Annotated[int, Path(ge=1, le=2147483647)]):
+```
+
+- `Annotated[int, Path(...)]`: un entero con reglas añadidas. `ge=1` significa mayor o igual que 1 y `le=2147483647` menor o igual que ese máximo (el mayor entero de 32 bits que acepta PostgreSQL en `SERIAL`).
+- FastAPI rechaza con 422 un id fuera de rango, antes de consultar la base.
+- Tests nuevos en `tests/test_item_by_id.py`: id 0 y id 2147483648, ambos esperan 422. Se escribieron primero y fallaron con 404 (comprobado), luego se añadió la validación y pasaron los 11 tests.
+
+### Estado de la ruta
+
+Completado el pendiente de limitar el id. Sigue pendiente probar `httpx2` en los tests.

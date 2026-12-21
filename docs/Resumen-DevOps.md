@@ -1,6 +1,6 @@
-# DevOps Journey: resumen de los días 1 a 13
+# DevOps Journey: resumen de los días 1 a 14
 
-Estado: Días 1 a 9 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
+Estado: Días 1 a 14 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
 
 ## Estado actual
 
@@ -946,3 +946,43 @@ Paso 7 (devops-demo-app, commit f6d147a): GET /items/{id} con 404 ("Item no enco
 Notas: comprobar el entorno virtual con which python. Comprobar también el mensaje del 404, porque FastAPI ya devuelve "Not Found" si la ruta no existe. Tras un push en devops-demo-app, hacer git pull --rebase en devops-demo-infra por el commit del bot.
 
 Pendiente: limitar el id con Path(ge=1, le=2147483647) para que un id enorme no dé 500; probar httpx2 en los tests.
+
+## Día 14 - Tres ambientes: dev, staging y prod
+
+Versiones sin cambios: Argo CD v3.6.3, postgres 16-alpine, busybox 1.36, FastAPI 0.168.3, pytest 8.3.3. Costo cero: todo en k3d local, destruido al terminar. La observabilidad no se instaló.
+
+Estructura en devops-demo-infra: kubernetes/base (app, postgres, networkpolicies, resources) y un overlay por ambiente (dev, staging, prod) con namespace, contraseña de laboratorio propia, host de Ingress (dev.localhost, staging.localhost, prod.localhost) y réplicas (2, 1 y 2). Un ApplicationSet (argocd/applicationset.yaml) crea una Application por ambiente, con sincronización automática, prune y selfHeal.
+
+Controles de seguridad y operación en la base y los namespaces:
+- NetworkPolicies: default-deny de entrada; permitidos Traefik a la app (8000), app a base (5432) y monitoring a la app (8000). Evidencia: una conexión de dev a la base de prod estaba abierta antes y falló después.
+- LimitRange (50m y 64Mi de solicitud, 500m y 256Mi de límite) y ResourceQuota (10 pods, 1 CPU y 1Gi solicitados, 2 CPU y 2Gi de límite).
+- Pod Security Admission: enforce baseline y warn restricted.
+
+Promoción por digest con scripts/promote.sh (solo dev a staging y staging a prod):
+
+    cd ~/devops/devops-demo-infra
+    git pull --rebase
+    ./scripts/promote.sh dev staging
+    git --no-pager diff
+    git add kubernetes/overlays/staging/kustomization.yaml
+    git commit -m "Promover imagen de dev a staging (sha256:...)" -m "Co-authored-by: Perplexity <noreply@perplexity.ai>"
+    git pull --rebase && git push
+    kubectl -n argocd annotate application demo-app-staging argocd.argoproj.io/refresh=hard --overwrite
+
+El flujo se repite con staging y prod. Rollback: git revert del commit de promoción.
+
+App (devops-demo-app, commit 94157e4): GET /items/{id} limita el id con Annotated[int, Path(ge=1, le=2147483647)]. Los ids 0 y 2147483648 devuelven 422. Tests escritos primero (fallaban con 404). 11 tests en verde.
+
+Prueba de versiones distintas: con el Ingress en el puerto 8080 del host, curl con cabecera Host por ambiente.
+
+    curl -s -o /dev/null -w "%{http_code}\n" -H "Host: dev.localhost" http://localhost:8080/items/0
+
+Resultado: dev 422 y staging 404 antes de promover; los tres en 422 tras promover. Los tres ambientes quedaron con el digest 67f64b6c2e49.
+
+Commits en devops-demo-infra: 73a5396, a333ad9, 302e9da, e960803, d0523d9, aacc553, 0196b23, b8e54af; promociones 9cd3001 (staging) y acca389 (prod). Diario: logs/2026-12-21-dia14.md.
+
+Notas: en un case de bash los patrones con > van entre comillas; curl con 000 es fallo de red, no de la app; verificar siempre con grep o git diff que el editor guardó.
+
+Pendiente: aprobación obligatoria para prod (protección de rama y Environments), workflow de promoción con Pull Request, Sealed Secrets para las contraseñas, ServiceMonitor y SLOs para staging y prod, securityContext para el perfil restricted, Trivy bloqueante, Helm. El ruler de Loki sigue pospuesto.
+
+Estado: laboratorio destruido, sin recursos en AWS, costo en cero.

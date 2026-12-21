@@ -440,7 +440,7 @@ k3d cluster delete demo
 
 ## 9. Progreso y siguientes pasos
 
-Estado al día 13 (20 de diciembre de 2026): días 1 a 13 completados, más una práctica de Python (pasos 1 a 7). Sin recursos en AWS, laboratorio destruido, costo en cero.
+Estado al día 14 (21 de diciembre de 2026): días 1 a 14 completados, más una práctica de Python (pasos 1 a 7). Sin recursos en AWS, laboratorio destruido, costo en cero.
 
 | Día | Tema                                                       |
 | --- | ---------------------------------------------------------- |
@@ -457,6 +457,7 @@ Estado al día 13 (20 de diciembre de 2026): días 1 a 13 completados, más una 
 | 11  | Prueba desde cero, dashboard y alertas                     |
 | 12  | App resistente, FastAPI 0.168.3 y Terraform con LocalStack |
 | 13  | Cuenta de AWS, IAM limitado y Terraform contra AWS real    |
+| 14  | Tres ambientes: dev, staging y prod con promoción por digest |
 | Extra | Práctica de Python, pasos 1 a 7 (practica/ y GET /items/{id}) |
 
 Los diarios están en devops-journey/logs/ y el seguimiento en el tablero [https://github.com/users/ehcm7010/projects/1](https://github.com/users/ehcm7010/projects/1). La explicación de cada script está en docs/Guia-Scripts.md.
@@ -471,6 +472,7 @@ Desde el día 12 se trabaja en Visual Studio Code (Linux Mint) en lugar de solo 
 - Extensiones recomendadas con versión anotada en el diario: HashiCorp Terraform, Docker, YAML y GitHub Actions.
 - Los documentos anteriores al día 12 describen el flujo solo con bash; los comandos siguen siendo válidos dentro de la terminal integrada.
 - Antes de ejecutar Python, comprobar el entorno virtual con which python.
+- Cada paso del curso se explica desde el punto de vista de un DevOps engineer (por qué, cómo se opera, qué se pregunta en entrevistas) y, cuando aplique, con una nota de DevSecOps (riesgo, mitigación y evidencia).
 
 ### Plan del día 12 (completado el 19 de diciembre de 2026)
 
@@ -489,16 +491,35 @@ Desde el día 12 se trabaja en Visual Studio Code (Linux Mint) en lugar de solo 
 
 Pasos 1 a 7: fundamentos, entorno y archivos, errores, httpx, JSON, tests con pytest y el endpoint GET /items/{id} con 404. Archivos en devops-journey/practica/ y en devops-demo-app.
 
-### Plan del día 14
+### Plan del día 14 (completado el 21 de diciembre de 2026)
+
+1. Tres ambientes (dev, staging y prod) con Kustomize: base común y un overlay por ambiente con namespace, contraseña de laboratorio, host de Ingress y réplicas propios.
+2. ApplicationSet de Argo CD que genera una Application por ambiente.
+3. NetworkPolicies (default-deny y permisos mínimos), LimitRange, ResourceQuota y Pod Security Admission (enforce baseline, warn restricted).
+4. scripts/promote.sh: promoción por digest solo de dev a staging y de staging a prod.
+5. Validación del id en GET /items/{id} (Path con ge=1 y le=2147483647) con tests primero.
+6. Flujo completo comprobado: commit en la app, CI, digest en dev por el bot, promoción a staging y a prod, los tres ambientes con el mismo digest. Laboratorio destruido.
+
+El ruler de Loki quedó pospuesto.
+
+### Plan del día 15
 
 1. Encender el laboratorio con lab-up.sh y lab-observability.sh.
-2. Alertas basadas en logs con el ruler de Loki: habilitar el ruler, escribir una regla sobre los logs de la app y enviarla a Alertmanager.
-3. Probar que la alerta se dispara y se resuelve; guardar la regla en Git.
-4. Cerrar con diario, resumen, guía de scripts y tarjeta; destruir el laboratorio con lab-down.sh.
+2. Workflow de GitHub Actions para promover (workflow_dispatch que ejecuta promote.sh y abre un Pull Request).
+3. Protección de la rama main y aprobación obligatoria para prod (Environments de GitHub), con simulacro de revisión.
+4. Extender el ServiceMonitor y las reglas de SLO a staging y prod, que hoy solo cubren dev.
+5. securityContext en la app y la base para cumplir el perfil restricted de Pod Security (comprobar antes el usuario del Dockerfile).
+6. Cerrar con diario, resumen, guía de scripts y tarjeta; destruir el laboratorio con lab-down.sh.
+
+### Después del día 15
+
+- Sealed Secrets (gratuito, en el clúster) para reemplazar las contraseñas de laboratorio de los overlays.
+- Chart de Helm con valores por ambiente (cambia el bot del CI, que hoy edita el digest del overlay dev con sed).
+- Simulacro de hotfix, Trivy bloqueante en el CI, ShellCheck en el CI y alertas de logs con el ruler de Loki.
 
 ### Más adelante
 
-- Pendientes menores: limitar el id de GET /items/{id} con Path(ge=1, le=2147483647); probar httpx2 en los tests; actualizar Terraform a la 1.17.3 en un día dedicado.
+- Pendientes menores: probar httpx2 en los tests; actualizar Terraform a la 1.17.3 en un día dedicado.
 - Terraform contra AWS real con más recursos (por ejemplo una VPC) en sesiones cortas, con destroy el mismo día y aviso previo si hay costo.
 - Afinar la política IAM de terraform-lab a las acciones mínimas de S3.
 
