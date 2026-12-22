@@ -417,3 +417,18 @@ def get_item(item_id: Annotated[int, Path(ge=1, le=2147483647)]):
 ### Estado de la ruta
 
 Completado el pendiente de limitar el id. Sigue pendiente probar `httpx2` en los tests.
+
+
+## Parte 11. Workflow de promoción (día 15)
+
+Archivo: `devops-demo-infra/.github/workflows/promote.yaml`.
+
+- `workflow_dispatch`: se lanza a mano y pide el destino (`staging` o `prod`).
+- `permissions`: el token solo escribe contenido y Pull Requests.
+- `concurrency`: evita dos promociones simultáneas al mismo ambiente.
+- `environment`: aplica las reglas del ambiente; en `prod` espera aprobación antes de ejecutar pasos.
+- `checkout` fijado por SHA.
+- `case`: deduce el origen (staging viene de dev, prod viene de staging).
+- `promote.sh`: copia el digest, sin cambios en el script.
+- `git diff --quiet`: si no hay cambios, termina con "Nada que promover".
+- Si los hay: rama nueva, commit como bot, push y `gh pr create`.

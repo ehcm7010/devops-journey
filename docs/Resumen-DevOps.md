@@ -1,19 +1,13 @@
-# DevOps Journey: resumen de los días 1 a 14
+# DevOps Journey: resumen de los días 1 a 15
 
-Estado: Días 1 a 14 completados. Todo en bash, Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
+Estado: Días 1 a 15 completados. Linux Mint, costo cero. Este documento reúne los comandos finales y correctos, sin los errores intermedios, para retomar el trabajo desde aquí.
 
 ## Estado actual
 
-- Herramientas instaladas: Docker, kubectl, k3d, Terraform y gh.
-- Repos en GitHub (usuario `ehcm7010`):
-  - `devops-journey` (rama `main`): diario en `logs/` y este resumen.
-  - `devops-demo-app` (rama `master`): API FastAPI + PostgreSQL (con endpoints `/version` y `/metrics`), tests, CI y manifiestos `k8s/`.
-  - `devops-demo-infra` (rama `main`): `kubernetes/` (Kustomize con `base` y `overlays/dev`), `argocd/` (Application `demo-app`) scripts `lab-up.sh` y `lab-down.sh` en `scripts/`, `observability/` (valores de Prometheus, ServiceMonitor y reglas de SLO), `docs/slo.md` y una carpeta vacía para `terraform/`.
-- CI en verde: job `test` (pytest con Postgres) y job `build` (docker build, Trivy y publicación en `ghcr.io/ehcm7010/devops-demo-app`) y job `update-infra` (actualiza el digest en `devops-demo-infra`), con las acciones fijadas a SHA.
-- Despliegue: Argo CD lee `kubernetes/overlays/dev` de `devops-demo-infra`; la imagen se fija por digest en el overlay.
-- Clúster k3d `demo`: se destruye al terminar cada día y Argo CD se reinstala al empezar.
-
-Reglas: todo se construye y se destruye el mismo día; cada sesión termina con commit en `devops-journey`; revisar `git status --short` antes de `git add .`.
+- Repos: `devops-journey` (main), `devops-demo-app` (master) y `devops-demo-infra` (main).
+- Ambientes dev, staging y prod con Kustomize y ApplicationSet de Argo CD, en un clúster k3d que se destruye cada día.
+- El CI publica la imagen y actualiza dev; la promoción a staging y prod se hace por Pull Request, con aprobación para prod.
+- SLOs en los tres ambientes, pods sin root y Pod Security restricted.
 
 ## Día 1: herramientas y repo de registro
 
@@ -986,3 +980,18 @@ Notas: en un case de bash los patrones con > van entre comillas; curl con 000 es
 Pendiente: aprobación obligatoria para prod (protección de rama y Environments), workflow de promoción con Pull Request, Sealed Secrets para las contraseñas, ServiceMonitor y SLOs para staging y prod, securityContext para el perfil restricted, Trivy bloqueante, Helm. El ruler de Loki sigue pospuesto.
 
 Estado: laboratorio destruido, sin recursos en AWS, costo en cero.
+
+## Día 15 - Promoción con aprobación, SLOs y securityContext
+
+Observabilidad: un solo ServiceMonitor en `monitoring` con `namespaceSelector` para dev, staging y prod; reglas de SLO agregadas con `sum by (namespace)`.
+
+Promoción: en Actions, "Promover imagen", elegir `staging` o `prod`; revisar y fusionar el PR. Requiere el permiso "Allow GitHub Actions to create and approve pull requests". El ambiente `prod` exige revisor, solo acepta `main` y no permite salto a administradores.
+
+Endurecimiento: app con UID y GID 10001, PostgreSQL con 70, wait-for-db con 65534; sin escalada ni capabilities, seccomp RuntimeDefault y Pod Security enforce restricted. Imagen base de Python fijada por digest.
+
+Verificación:
+
+    kubectl get applications -n argocd
+    kubectl -n prod exec deployment/app -c api -- id
+
+Pendiente: dashboard de Grafana para los tres ambientes, protección de la rama main, Sealed Secrets con rotación de contraseñas y Helm.

@@ -440,7 +440,7 @@ k3d cluster delete demo
 
 ## 9. Progreso y siguientes pasos
 
-Estado al día 14 (21 de diciembre de 2026): días 1 a 14 completados, más una práctica de Python (pasos 1 a 7). Sin recursos en AWS, laboratorio destruido, costo en cero.
+Estado al día 15 (22 de diciembre de 2026): días 1 a 15 completados, más una práctica de Python (pasos 1 a 7). Sin recursos en AWS, laboratorio destruido, costo en cero.
 
 | Día | Tema                                                       |
 | --- | ---------------------------------------------------------- |
@@ -458,6 +458,7 @@ Estado al día 14 (21 de diciembre de 2026): días 1 a 14 completados, más una 
 | 12  | App resistente, FastAPI 0.168.3 y Terraform con LocalStack |
 | 13  | Cuenta de AWS, IAM limitado y Terraform contra AWS real    |
 | 14  | Tres ambientes: dev, staging y prod con promoción por digest |
+| 15  | Promoción por Pull Request con aprobación, SLOs en tres ambientes y securityContext |
 | Extra | Práctica de Python, pasos 1 a 7 (practica/ y GET /items/{id}) |
 
 Los diarios están en devops-journey/logs/ y el seguimiento en el tablero [https://github.com/users/ehcm7010/projects/1](https://github.com/users/ehcm7010/projects/1). La explicación de cada script está en docs/Guia-Scripts.md.
@@ -513,6 +514,8 @@ El ruler de Loki quedó pospuesto.
 
 ### Después del día 15
 
+- Dashboard de Grafana para los tres ambientes y protección de la rama main.
+- Práctica diaria de Python al final de cada jornada, desde el paso 8.
 - Sealed Secrets (gratuito, en el clúster) para reemplazar las contraseñas de laboratorio de los overlays.
 - Chart de Helm con valores por ambiente (cambia el bot del CI, que hoy edita el digest del overlay dev con sed).
 - Simulacro de hotfix, Trivy bloqueante en el CI, ShellCheck en el CI y alertas de logs con el ruler de Loki.
