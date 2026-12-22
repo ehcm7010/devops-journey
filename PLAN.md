@@ -463,6 +463,28 @@ Estado al día 15 (22 de diciembre de 2026): días 1 a 15 completados, más una 
 
 Los diarios están en devops-journey/logs/ y el seguimiento en el tablero [https://github.com/users/ehcm7010/projects/1](https://github.com/users/ehcm7010/projects/1). La explicación de cada script está en docs/Guia-Scripts.md.
 
+
+## 10. Agenda desde el día 16 (3 sesiones por semana)
+
+Estimación hecha el 22 de diciembre de 2026: 34 sesiones de 3 a 4 horas, más 30 minutos de Python por sesión. Se ajusta según el ritmo real.
+
+| Semana | Fechas | Días del curso | Temas |
+|---|---|---|---|
+| 1 | 28 dic - 3 ene | 16-18 | Sealed Secrets y Helm |
+| 2 | 4 - 10 ene | 19-21 | Trivy bloqueante, ShellCheck, SAST, protección de main y hotfix |
+| 3 | 11 - 17 ene | 22-24 | Dashboard de tres ambientes, alertas de logs y OpenTelemetry |
+| 4 | 18 - 24 ene | 25-27 | Fin de observabilidad y Kyverno |
+| 5 | 25 - 31 ene | 28-30 | Linux y redes con diagnóstico de fallos |
+| 6 | 1 - 7 feb | 31-33 | GitHub OIDC y Terraform con módulos |
+| 7 | 8 - 14 feb | 34-36 | Estado remoto, VPC, IAM y RDS |
+| 8 | 15 - 21 feb | 37-39 | EKS y Ansible |
+| 9 | 22 - 28 feb | 40-42 | Ansible y Vault |
+| 10 | 1 - 7 mar | 43-45 | Proyecto integrador: diagrama, runbook y SLOs |
+| 11 | 8 - 14 mar | 46-48 | Demo y simulacros de entrevista |
+| 12 | 15 - 21 mar | 49 | Último simulacro y 2 sesiones de margen |
+
+Abril y mayo: repaso y postulación. Hablar con el manager en enero. Las certificaciones no están incluidas en las horas. Antes de usar recursos de AWS con costo se revisa el precio y se decide.
+
 ### Entorno de trabajo desde el día 12
 
 Desde el día 12 se trabaja en Visual Studio Code (Linux Mint) en lugar de solo la terminal bash:
