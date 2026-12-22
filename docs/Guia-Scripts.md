@@ -432,3 +432,15 @@ Archivo: `devops-demo-infra/.github/workflows/promote.yaml`.
 - `promote.sh`: copia el digest, sin cambios en el script.
 - `git diff --quiet`: si no hay cambios, termina con "Nada que promover".
 - Si los hay: rama nueva, commit como bot, push y `gh pr create`.
+
+
+## Parte 12. practica/08_digests.py (paso 8)
+
+Lee el digest de cada overlay de `devops-demo-infra` y avisa si difieren.
+
+- `Path`: arma rutas y lee archivos.
+- `re.search`: busca el patrón del digest.
+- `raise ValueError`: se detiene con un mensaje si falta.
+- Diccionario: guarda un digest por ambiente.
+- `set`: elimina repetidos; un solo valor significa que son iguales.
+- Límite: compara Git, no lo que corre en el clúster.
