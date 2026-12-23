@@ -548,3 +548,5 @@ El ruler de Loki quedó pospuesto.
 - Terraform contra AWS real con más recursos (por ejemplo una VPC) en sesiones cortas, con destroy el mismo día y aviso previo si hay costo.
 - Afinar la política IAM de terraform-lab a las acciones mínimas de S3.
 
+
+Avance al 23 de diciembre de 2026: el día 16 (Sealed Secrets) se completó antes de la fecha prevista. Helm queda para los días 17 y 18.

@@ -444,3 +444,18 @@ Lee el digest de cada overlay de `devops-demo-infra` y avisa si difieren.
 - Diccionario: guarda un digest por ambiente.
 - `set`: elimina repetidos; un solo valor significa que son iguales.
 - Límite: compara Git, no lo que corre en el clúster.
+
+
+## Parte 13. Sealed Secrets (día 16)
+
+### scripts/seal-db-secrets.sh
+- `set -euo pipefail`: se detiene ante errores o variables sin definir.
+- `cd "$(dirname "$0")/.."`: va a la raíz del repositorio.
+- `for ns in dev staging prod`: repite por ambiente.
+- `openssl rand -hex 24`: genera una contraseña aleatoria.
+- `kubectl create secret ... --dry-run=client -o yaml`: construye el Secret sin crearlo.
+- `kubeseal --format yaml`: lo cifra; `>` guarda el resultado.
+
+### scripts/lab-up.sh: qué cambió
+- Comprueba con `-f` que existe la clave y, si falta, sale con `exit 1`.
+- Crea el namespace con Pod Security restricted, aplica la clave e instala el chart con versión fija.

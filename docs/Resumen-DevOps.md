@@ -995,3 +995,18 @@ Verificación:
     kubectl -n prod exec deployment/app -c api -- id
 
 Pendiente: dashboard de Grafana para los tres ambientes, protección de la rama main, Sealed Secrets con rotación de contraseñas y Helm.
+
+
+## Día 16 - Sealed Secrets
+
+Versiones: kubeseal y controlador 0.41.2, chart 2.22.0.
+
+Cada ambiente tiene un SealedSecret `db-credentials`, ligado a su namespace. La clave privada está en `~/.config/devops-demo/sealed-secrets-key.yaml`, fuera de Git; `lab-up.sh` la restaura antes de instalar el controlador y se detiene si falta.
+
+Rotar contraseñas (con el laboratorio encendido), probar y subir por Pull Request:
+
+```bash
+./scripts/seal-db-secrets.sh
+```
+
+La base de datos usa `Recreate` para no superar la ResourceQuota ni tener dos PostgreSQL a la vez. La contraseña anterior sigue en el historial de Git, por eso se reemplazó.
