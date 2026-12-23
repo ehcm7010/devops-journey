@@ -459,3 +459,15 @@ Lee el digest de cada overlay de `devops-demo-infra` y avisa si difieren.
 ### scripts/lab-up.sh: qué cambió
 - Comprueba con `-f` que existe la clave y, si falta, sale con `exit 1`.
 - Crea el namespace con Pod Security restricted, aplica la clave e instala el chart con versión fija.
+
+
+## Parte 14. practica/09_secretos.py (paso 9)
+
+Comprueba que dev, staging y prod no usen `secretGenerator` y que tengan `db-sealedsecret.yaml`.
+
+- Lista `problemas`: acumula los fallos.
+- `in`: busca un texto dentro de otro.
+- `.exists()`: comprueba que un archivo existe.
+- `sys.exit(1)`: termina con error para que un pipeline se detenga.
+- Probado en ambos casos: código 0 con todo correcto y 1 al ocultar el archivo de dev.
+- Límite: no detecta secretos escritos en otros archivos.
